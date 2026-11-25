@@ -83,7 +83,7 @@ export default function SopView({ onNavigate, t, lang = "vi", initialMode = "lis
       {
         num: 1,
         title: "Bước 1: Nạp tài liệu & Kích hoạt Hybrid GraphRAG",
-        desc: "Chuyên viên tải tệp PDF dự thảo lên SCREEN-015. Hệ thống tự động phân tách 128 Chunks vector vào Qdrant và liên kết các node pháp lý tương ứng trong Neo4j."
+        desc: "Chuyên viên tải tệp PDF dự thảo lên Kho tài liệu. Hệ thống tự động phân tách 128 Chunks vector vào Qdrant và liên kết các node pháp lý tương ứng trong Neo4j."
       },
       {
         num: 2,
@@ -93,7 +93,7 @@ export default function SopView({ onNavigate, t, lang = "vi", initialMode = "lis
       {
         num: 3,
         title: "Bước 3: Hiệu chỉnh Human-in-the-loop & Đề xuất sửa đổi",
-        desc: "Sử dụng Knowledge Editor (SCREEN-016) để xác nhận lại mối liên hệ thực thể, bổ sung chú thích pháp lý trước khi phát hành Báo cáo thẩm định sang ban Giám đốc."
+        desc: "Sử dụng Knowledge Editor để xác nhận lại mối liên hệ thực thể, bổ sung chú thích pháp lý trước khi phát hành Báo cáo thẩm định sang ban Giám đốc."
       }
     ],
     governance:
@@ -158,7 +158,7 @@ export default function SopView({ onNavigate, t, lang = "vi", initialMode = "lis
           desc: isVi ? "Kiểm tra tính hợp lệ của tài liệu và kích hoạt luồng tác nghiệp." : "Validate input data and initiate execution flow."
         }
       ],
-      governance: isVi ? "Tuân thủ phân quyền RBAC (BR-04) và phê duyệt cấp quản lý." : "Governed by RBAC policy and executive sign-off."
+      governance: isVi ? "Tuân thủ chính sách phân quyền RBAC và phê duyệt cấp quản lý." : "Governed by RBAC policy and executive sign-off."
     });
     setMode("composer");
   };
@@ -282,7 +282,10 @@ export default function SopView({ onNavigate, t, lang = "vi", initialMode = "lis
   });
 
   return (
-    <div className="space-y-4 font-sans text-on-surface min-h-screen">
+    <div
+      className="space-y-6 font-sans text-on-surface min-h-screen"
+      style={{ background: "var(--base)", minHeight: "100%", padding: "24px 32px 64px", boxSizing: "border-box" }}
+    >
       {/* Toast Notification */}
       {toastMsg && (
         <div className="fixed bottom-6 right-6 z-50 px-4 py-2.5 bg-surface-container-high border border-primary/40 text-on-surface text-xs font-medium rounded-xl shadow-2xl flex items-center gap-2 animate-bounce">
@@ -299,45 +302,70 @@ export default function SopView({ onNavigate, t, lang = "vi", initialMode = "lis
           {/* Header with Scope Banner */}
           <div className="bg-surface-container-lowest p-6 rounded-2xl border border-outline-variant/30 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs">
             <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="px-2.5 py-0.5 rounded-md bg-primary-fixed text-on-primary-fixed text-xs font-bold tracking-wider">
-                  SCREEN-017
-                </span>
-                <span className="px-2.5 py-0.5 rounded-md bg-surface-container-highest text-on-surface text-xs font-bold">
-                  BR-04 Scope
-                </span>
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center text-sm border border-teal-200/50">
+                  <i className="fa-solid fa-clipboard-list" />
+                </div>
+                <h1 className="text-xl font-bold text-on-surface tracking-tight">
+                  {isVi ? "Quy trình & Quy chuẩn Vận hành" : "Standard Operating Procedures (SOP)"}
+                </h1>
               </div>
-              <h1 className="text-2xl font-bold text-on-surface tracking-tight">
-                {isVi ? "Quy trình & Quy chuẩn Nội bộ (SOP Knowledge Base)" : "Internal SOP Rules & Guidelines"}
-              </h1>
               <p className="text-xs text-on-surface-variant leading-relaxed">
                 {isVi
-                  ? "Quản trị các tài liệu quy trình chuẩn (Standard Operating Procedures) làm ground-truth cho Agent Copilot."
-                  : "Curate Standard Operating Procedures (SOPs) acting as ground-truth rulebook for Agent Copilot."}
+                  ? "Quản trị các tài liệu quy trình chuẩn (SOP) làm cơ sở tham chiếu và hướng dẫn tác nghiệp."
+                  : "Manage Standard Operating Procedures (SOPs) acting as ground-truth rulebook for operations."}
               </p>
             </div>
 
             <div className="flex items-center gap-2">
               <button
                 onClick={handleNewSop}
-                className="px-4 py-2.5 rounded-xl bg-primary text-on-primary text-xs font-bold shadow hover:bg-blue-700 transition-all flex items-center gap-2"
+                className="btn-gradient-cyan px-4 py-2.5 rounded-xl text-white text-sm font-semibold shadow-xs flex items-center gap-2 cursor-pointer transition-all hover:opacity-95"
               >
-                <Icon name="fa-solid fa-file-circle-plus text-[16px]" size={16} />
-                <span>{isVi ? "+ Tạo mới SOP (SCREEN-017a)" : "+ Compose SOP"}</span>
+                <i className="fa-solid fa-plus text-xs" style={{ fontSize: "13px" }} />
+                <span>{isVi ? "Tạo mới SOP" : "Compose SOP"}</span>
               </button>
             </div>
           </div>
 
           {/* Filter & Search SOP Bar */}
           <div className="bg-surface-container-lowest p-4 rounded-2xl border border-outline-variant/30 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="relative w-full sm:w-96">
-              <Icon name="fa-solid fa-magnifying-glass absolute left-3.5 top-3 text-on-surface-variant text-[14px]" size={14} />
+            <div className="relative w-full sm:w-96" style={{ position: "relative" }}>
+              <span
+                style={{
+                  position: "absolute",
+                  left: "14px",
+                  top: "50%",
+                  transform: "translateY(-50%)",
+                  color: "var(--text-3, #64748b)",
+                  display: "flex",
+                  alignItems: "center",
+                  pointerEvents: "none",
+                  zIndex: 2,
+                }}
+              >
+                <i className="fa-solid fa-magnifying-glass" style={{ fontSize: "13px" }} />
+              </span>
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={isVi ? "Tìm theo tên SOP, mã quy trình, phòng ban..." : "Search by SOP title, code, department..."}
-                className="w-full pl-10 pr-4 py-2 bg-surface-container-low rounded-xl text-xs md:text-sm text-on-surface placeholder:text-on-surface-variant border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-primary shadow-2xs"
+                style={{
+                  width: "100%",
+                  paddingLeft: "42px",
+                  paddingRight: "16px",
+                  paddingTop: "9px",
+                  paddingBottom: "9px",
+                  borderRadius: "12px",
+                  fontSize: "13px",
+                  background: "var(--surface-2, #ffffff)",
+                  border: "1px solid var(--border, #e2e8f0)",
+                  color: "var(--text-1, #0f172a)",
+                  outline: "none",
+                  boxSizing: "border-box",
+                }}
+                className="!pl-11 focus:ring-2 focus:ring-primary/20 shadow-2xs"
               />
             </div>
 
@@ -497,7 +525,7 @@ export default function SopView({ onNavigate, t, lang = "vi", initialMode = "lis
               className="hover:text-primary transition-colors flex items-center gap-1 font-semibold"
             >
               <Icon name="fa-solid fa-arrow-left text-[11px]" size={15} />
-              <span>{isVi ? "SOP Nội bộ (SCREEN-017)" : "Back to SOP List"}</span>
+              <span>{isVi ? "Danh sách SOP" : "Back to SOP List"}</span>
             </button>
             <Icon name="fa-solid fa-chevron-right text-[10px] text-outline" size={15} />
             <span>{composerData.dept}</span>
@@ -529,7 +557,7 @@ export default function SopView({ onNavigate, t, lang = "vi", initialMode = "lis
                   onChange={(e) => setComposerData({ ...composerData, dept: e.target.value })}
                   className="w-full px-3 py-2.5 bg-surface-container-low rounded-xl text-xs md:text-sm text-on-surface border border-outline-variant/30 focus:outline-none"
                 >
-                  <option value="Pháp chế">{isVi ? "Pháp chế (Legal)" : "Legal"}</option>
+                  <option value="Pháp chế">{isVi ? "Pháp chế" : "Legal"}</option>
                   <option value="Kinh doanh">{isVi ? "Kinh doanh" : "Sales"}</option>
                   <option value="Công nghệ / IT">{isVi ? "Công nghệ / IT" : "Technology / IT"}</option>
                   <option value="R&D">{isVi ? "R&D" : "R&D"}</option>
@@ -606,13 +634,13 @@ export default function SopView({ onNavigate, t, lang = "vi", initialMode = "lis
                 </button>
               </div>
 
-              {/* AI Assistant Action Button */}
+              {/* Co-writer Action Button */}
               <button
                 onClick={handleAiCoWriter}
-                className="px-3 py-1.5 rounded-xl bg-purple-600 text-white text-xs font-bold shadow hover:bg-purple-700 transition-all flex items-center gap-1.5"
+                className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold shadow-xs hover:bg-slate-800 transition-all flex items-center gap-1.5"
               >
-                <Icon name="fa-solid fa-wand-magic-sparkles text-[13px]" size={15} />
-                <span>{isVi ? "AI Co-writer: Viết tiếp SOP" : "AI Co-writer: Continue"}</span>
+                <Icon name="fa-solid fa-pen-nib text-[13px]" size={15} />
+                <span>{isVi ? "Soạn thảo tự động" : "Smart Drafting"}</span>
               </button>
             </div>
 
@@ -710,14 +738,14 @@ export default function SopView({ onNavigate, t, lang = "vi", initialMode = "lis
                   onClick={handleSaveDraft}
                   className="px-5 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface hover:bg-surface-container border border-outline-variant/30 text-xs font-semibold shadow-2xs transition-colors"
                 >
-                  {isVi ? "Lưu bản nháp (Draft)" : "Save Draft"}
+                  {isVi ? "Lưu bản nháp" : "Save Draft"}
                 </button>
                 <button
                   onClick={handlePublishSop}
-                  className="px-6 py-2.5 rounded-xl bg-primary text-on-primary text-xs font-bold shadow hover:bg-blue-700 transition-all flex items-center gap-2"
+                  className="btn-gradient-cyan px-6 py-2.5 rounded-xl text-white text-xs font-bold shadow flex items-center gap-2 cursor-pointer"
                 >
                   <Icon name="fa-solid fa-cloud-arrow-up text-[15px]" size={15} />
-                  <span>{isVi ? "Xuất bản SOP cho phòng ban (Publish)" : "Publish SOP"}</span>
+                  <span>{isVi ? "Xuất bản quy trình" : "Publish SOP"}</span>
                 </button>
               </div>
             </div>
@@ -729,7 +757,7 @@ export default function SopView({ onNavigate, t, lang = "vi", initialMode = "lis
       {/* QUICK SOP PREVIEW MODAL */}
       {/* ========================================================================= */}
       {activePreviewSop && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
           <div className="bg-surface-container-lowest rounded-2xl border border-outline-variant/40 shadow-2xl w-full max-w-2xl p-6 space-y-4 animate-scaleUp">
             <div className="flex items-center justify-between pb-3 border-b border-surface-container">
               <div>

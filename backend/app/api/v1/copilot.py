@@ -116,7 +116,7 @@ def _is_serving_eligible(d_meta: Optional[Dict[str, Any]]) -> bool:
 
     if op_stage == "TERMINAL_SYNCED":
         # PR1 V3 Terminal Committed: requires committed_op_id and valid committed_generation
-        if not (status in ["SYNCED", "Hoạt động (Synced)", "active", "INDEXED"]):
+        if not (status in ["SYNCED", "Hoạt động (Synced)"]):
             return False
         if not has_valid_committed_op or not has_valid_committed_gen:
             return False
@@ -1157,7 +1157,7 @@ async def ask_copilot(
         "chính sách", "hợp đồng", "contract", "điều khoản", "clause", "tuân thủ", "compliance",
         "trách nhiệm", "liability", "bồi hoàn", "indemnif", "chấm dứt", "termination",
         "luật áp dụng", "governing law", "bảo mật", "confidential", "sop", "pháp lý", "hàm mục tiêu",
-        "ràng buộc", "biến quyết định", "rủi ro", "nguy cơ", "lỗ hổng", "thẩm định"
+        "ràng buộc", "biến quyết định"
     ])
     
     is_business_semantic_query = any(k in q_lower for k in [
@@ -1177,12 +1177,6 @@ async def ask_copilot(
         "thông tin file", "thông tin tài liệu", "tổng quan"
     ])
 
-    is_doc_risk_query = any(k in q_lower for k in [
-        "rủi ro", "nguy cơ", "phân tích rủi ro", "đánh giá rủi ro", "điểm bất lợi",
-        "thiếu sót", "lỗ hổng", "bảo vệ pháp lý", "phương án bổ sung", "risk",
-        "thẩm định", "khiếm khuyết", "điều khoản bảo vệ", "biện pháp giảm thiểu", "biện pháp bảo vệ"
-    ])
-
     is_doc_metadata_query = any(k in q_lower for k in [
         "mã hồ sơ", "mã tài liệu", "phòng ban nào", "ai tải lên", "khi nào", "bao nhiêu chunk",
         "bao nhiêu đoạn", "lập chỉ mục", "indexing", "metadata", "dung lượng", "hash"
@@ -1195,6 +1189,12 @@ async def ask_copilot(
     ])
     if is_doc_expiry_query:
         is_doc_content_query = False
+
+    is_doc_risk_query = any(k in q_lower for k in [
+        "rủi ro", "nguy cơ", "phân tích rủi ro", "đánh giá rủi ro", "điểm bất lợi",
+        "thiếu sót", "lỗ hổng", "bảo vệ pháp lý", "phương án bổ sung", "risk",
+        "thẩm định", "khiếm khuyết", "điều khoản bảo vệ", "biện pháp giảm thiểu", "biện pháp bảo vệ"
+    ])
 
     is_doc_clause_query = any(k in q_lower for k in [
         "điều khoản", "clause", "bồi thường", "indemnif", "chấm dứt", "termination",
@@ -1210,13 +1210,6 @@ async def ask_copilot(
             "tài liệu mới", "văn bản mới", "hợp đồng mới", "tài liệu gần đây", "văn bản gần đây", "mới thêm"
         ])
     ) and any(w in q_lower for w in ["tài liệu", "văn bản", "hợp đồng", "file", "tệp", "document", "upload", "tải", "tên", "hồ sơ"])
-
-    # Disambiguate ERP SalesOrder queries vs Document repository queries
-    order_num_match = re.search(r"(?:order|đơn\s*hàng|salesorder)[\s#:]*(\d{4,6})", clean_query, re.IGNORECASE)
-    has_explicit_doc = any(k in q_lower for k in ["tài liệu", "file", "hợp đồng", "văn bản", ".pdf", ".docx", ".xlsx", "cuad"])
-    if order_num_match and not has_explicit_doc:
-        is_business_semantic_query = True
-        is_doc_repo_query = False
 
     # 2.0 Document Identity & Provenance Gate: Check if query specifically targets a known document
     active_target_doc = None
@@ -1255,12 +1248,11 @@ async def ask_copilot(
                 MATCH (d:Document)
                 WHERE (d.id IS NOT NULL AND d.id <> '' AND toLower($q) CONTAINS toLower(d.id))
                    OR toLower($q) CONTAINS toLower(d.name)
-                   OR (d.name CONTAINS '.' AND size(split(d.name, '.')[0]) >= 3 AND toLower($q) CONTAINS toLower(split(d.name, '.')[0]))
                 RETURN d.name as name, d.id as id
                 LIMIT 1
             """, {"q": clean_query})
             if not doc_matches:
-                raw_tokens = re.findall(r"[\w\.-]{4,}", clean_query, re.UNICODE)
+                raw_tokens = re.findall(r"[a-zA-Z0-9_\.-]{4,}", clean_query)
                 candidate_tokens = [
                     t for t in raw_tokens
                     if not t.isdigit() and t.lower() not in GENERIC_STOP and (any(c.isupper() or c.isdigit() or c in "_." for c in t) or len(t) >= 6)
@@ -1269,7 +1261,6 @@ async def ask_copilot(
                     doc_matches = neo4j_client.run_cypher("""
                         MATCH (d:Document)
                         WHERE toLower(d.name) CONTAINS toLower($t)
-                           OR (d.name CONTAINS '.' AND toLower(split(d.name, '.')[0]) CONTAINS toLower($t))
                         RETURN d.name as name, d.id as id
                         LIMIT 2
                     """, {"t": t})
@@ -1589,7 +1580,7 @@ async def ask_copilot(
                     vector_hits.append(ch)
         else:
             search_query = active_target_doc if any(k in q_lower for k in ["nội dung", "trình bày", "tóm tắt", "toàn văn", "đọc file", "xem nội dung", "file này", "chứa những gì", "gồm những gì"]) else clean_query
-            cuad_hits = qdrant_client.vector_search(query=search_query, collection_name="cuad_contracts", limit=12 if doc_filter else 8, query_filter=doc_filter)
+            cuad_hits = qdrant_client.vector_search(query=search_query, collection_name="cuad_contracts", limit=12, query_filter=doc_filter)
             min_score = 0.01 if doc_filter else 0.25
             vector_hits = [vh for vh in cuad_hits if vh.get("score", 0) >= min_score]
     elif is_doc_repo_query and is_business_semantic_query:
@@ -1610,7 +1601,7 @@ async def ask_copilot(
         # User is querying specifically about ERP operations, sales, products, orders
         aw_hits = qdrant_client.vector_search(query=clean_query, collection_name="adventureworks_entities", limit=5)
         vector_hits = [vh for vh in aw_hits if vh.get("score", 0) >= 0.25]
-        if not vector_hits and not order_num_match:
+        if not vector_hits:
             cuad_hits = qdrant_client.vector_search(query=clean_query, collection_name="cuad_contracts", limit=3)
             vector_hits = [vh for vh in cuad_hits if vh.get("score", 0) >= 0.35]
     else:
@@ -1651,11 +1642,6 @@ async def ask_copilot(
             should_lock = True
             if candidate_tokens:
                 should_lock = any(tok.lower() in top_name.lower() or tok.lower() in (top_hit.get("text") or "").lower() for tok in candidate_tokens)
-            elif is_doc_repo_query and any(w in q_lower for w in ["file", "tài liệu", "hợp đồng", "văn bản"]):
-                clean_top_stem = top_name.split('.')[0].lower() if '.' in top_name else top_name.lower()
-                stem_words = [w for w in re.findall(r"[\w]{3,}", clean_top_stem, re.UNICODE) if w.lower() not in GENERIC_STOP]
-                if stem_words and not any(w in q_lower for w in stem_words):
-                    should_lock = False
             if should_lock:
                 active_target_doc = top_name
                 target_doc_id = top_doc_id
@@ -1667,10 +1653,10 @@ async def ask_copilot(
                         {"key": "document_id", "match": {"value": target_doc_id}},
                     ]
                 }
-                if is_doc_content_query or is_doc_risk_query:
+                if is_doc_content_query:
                     ordered_chunks = qdrant_client.get_document_chunks(doc_id=target_doc_id, contract_name=active_target_doc, limit=50)
                     if ordered_chunks:
-                        vector_hits = ordered_chunks[:4]
+                        vector_hits = ordered_chunks[:5]
                 else:
                     # Deep semantic chunk retrieval scoped to this exact document (Requirement 4)
                     deep_hits = qdrant_client.vector_search(query=clean_query, collection_name="cuad_contracts", limit=8, query_filter=doc_filter)
@@ -1701,7 +1687,7 @@ async def ask_copilot(
 
         if doc_nodes and len(doc_nodes) == 1:
             d0 = doc_nodes[0]
-            if is_doc_content_query or is_doc_risk_query:
+            if is_doc_content_query:
                 doc_snippet = f"Tài liệu / Hợp đồng: {d0.get('name')} (Mã hồ sơ: {d0.get('id')}) thuộc phòng ban {d0.get('dept')}."
             else:
                 doc_snippet = f"Tài liệu {d0.get('name')} (Mã hồ sơ: {d0.get('id')}) thuộc phòng ban {d0.get('dept')}, gồm {d0.get('chunksCount')} đoạn vector đã lập chỉ mục vào Neo4j và Qdrant."
@@ -1715,7 +1701,7 @@ async def ask_copilot(
                 "source_file": d0.get("name"),
                 "department": d0.get("dept"),
                 "snippet": doc_snippet,
-                "is_content_query": (is_doc_content_query or is_doc_risk_query),
+                "is_content_query": is_doc_content_query,
             })
     else:
         # Structured or general query: execute text-to-cypher (with multi-turn session context)
@@ -1862,7 +1848,7 @@ async def ask_copilot(
         from app.core.rbac import resolve_resource_type
         def _is_g_allowed(gh):
             labels = gh.get("_labels") or []
-            if any(l in ["DocumentSummary", "SystemStats", "ContractPortfolio", "ComplianceReport", "CUAD", "SchemaBoundary", "Clarification", "ExecutiveReport"] for l in labels) or gh.get("_id") in ["total-documents-summary", "cuad-contracts-summary", "portfolio-breakdown", "compliance-stats"]:
+            if any(l in ["DocumentSummary", "SystemStats", "ContractPortfolio", "ComplianceReport", "CUAD", "SchemaBoundary", "Clarification", "ExecutiveReport"] for l in labels) or gh.get("_id") in ["total-documents-summary", "portfolio-breakdown", "compliance-stats"]:
                 return True
             if any(l in ["Vendor", "PurchaseOrder", "PurchaseOrderDetail", "Store", "Supplier"] for l in labels):
                 return "ACCOUNTING_PROCUREMENT" in scope.allowed_resources
@@ -2058,7 +2044,7 @@ async def ask_copilot(
             answer_text = gen_result.get("answer") or ""
             latency = gen_result.get("latency", 1.25)
             model_display = gen_result.get("model", f"{llm_client.model} (Ollama Local)")
-            confidence_score = 90 if ((is_doc_content_query or is_doc_risk_query) and verified_chunks) else (80 if fused_results else 60)
+            confidence_score = 90 if (is_doc_content_query and verified_chunks) else (80 if fused_results else 60)
             used_chunks = gen_result.get("used_chunks", verified_chunks)
             used_entities = gen_result.get("used_entities", verified_entities)
 

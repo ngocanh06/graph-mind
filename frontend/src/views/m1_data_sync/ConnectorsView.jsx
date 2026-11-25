@@ -1,10 +1,47 @@
 import React, { useState, useEffect } from "react";
-import {
-  Database, CloudDownload, FileCode, Filter, Share2, Search,
-  HardDrive, Table, Server, Eye, RefreshCw, CheckCircle2,
-  ArrowRight, ShieldCheck, FolderSync, FileText, Check, AlertCircle, Play,
-  ExternalLink, Key, LogOut, Settings, X, Globe, Lock
-} from "lucide-react";
+// Authentic FontAwesome Icon Adapters (100% FontAwesome, Zero AI-looking SVG icons)
+const makeFa = (faClass) => ({ size = 16, className = "", style = {} }) => (
+  <i
+    className={`${faClass} ${className}`}
+    style={{
+      fontSize: size,
+      width: size,
+      height: size,
+      display: "inline-flex",
+      alignItems: "center",
+      justifyContent: "center",
+      lineHeight: 1,
+      ...style
+    }}
+  />
+);
+
+const Database = makeFa("fa-solid fa-database");
+const CloudDownload = makeFa("fa-solid fa-cloud-arrow-down");
+const FileCode = makeFa("fa-solid fa-file-code");
+const Filter = makeFa("fa-solid fa-filter");
+const Share2 = makeFa("fa-solid fa-circle-nodes");
+const Search = makeFa("fa-solid fa-magnifying-glass");
+const HardDrive = makeFa("fa-solid fa-hard-drive");
+const Table = makeFa("fa-solid fa-table");
+const Server = makeFa("fa-solid fa-server");
+const Eye = makeFa("fa-solid fa-eye");
+const RefreshCw = makeFa("fa-solid fa-arrows-rotate");
+const CheckCircle2 = makeFa("fa-solid fa-circle-check");
+const ArrowRight = makeFa("fa-solid fa-arrow-right");
+const ShieldCheck = makeFa("fa-solid fa-shield-halved");
+const FolderSync = makeFa("fa-solid fa-folder-tree");
+const FileText = makeFa("fa-solid fa-file-lines");
+const Check = makeFa("fa-solid fa-check");
+const AlertCircle = makeFa("fa-solid fa-circle-exclamation");
+const Play = makeFa("fa-solid fa-play");
+const ExternalLink = makeFa("fa-solid fa-arrow-up-right-from-square");
+const Key = makeFa("fa-solid fa-key");
+const LogOut = makeFa("fa-solid fa-arrow-right-from-bracket");
+const Settings = makeFa("fa-solid fa-gear");
+const X = makeFa("fa-solid fa-xmark");
+const Globe = makeFa("fa-solid fa-globe");
+const Lock = makeFa("fa-solid fa-lock");
 import { PageHeader, Card, Badge, Button } from "../../components/ui";
 import {
   fetchWatcherSyncStatus,
@@ -163,7 +200,7 @@ export default function ConnectorsView({ t = {}, lang = "vi" }) {
 
   const pipelineStages = [
     { label: isVi ? "Nguồn dữ liệu" : "Source", Icon: Database },
-    { label: isVi ? "Thu nạp (Agent)" : "Ingestion", Icon: CloudDownload },
+    { label: isVi ? "Tự động Thu nạp" : "Ingestion", Icon: CloudDownload },
     { label: isVi ? "Phân giải tệp" : "Parsing", Icon: FileCode },
     { label: isVi ? "Trích xuất Thực thể" : "Extraction", Icon: Filter },
     { label: isVi ? "Đồ thị Tri thức Neo4j" : "Knowledge Graph", Icon: Share2 },
@@ -298,7 +335,7 @@ export default function ConnectorsView({ t = {}, lang = "vi" }) {
                 loading={isSimulatingDrop}
                 onClick={handleSimulateDrop}
               >
-                {isVi ? "Mô phỏng Thả tệp (Test Ingest)" : "Simulate File Drop"}
+                {isVi ? "Mô phỏng Thả tệp Kiểm thử" : "Simulate File Drop"}
               </Button>
             </div>
           }
@@ -307,7 +344,7 @@ export default function ConnectorsView({ t = {}, lang = "vi" }) {
         {/* ── PIPELINE OVERVIEW CARD ──────────────────────────── */}
         <Card padding="20px 24px">
           <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-4, #94A3B8)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 14 }}>
-            {isVi ? "Quy trình Thu nạp & Trích xuất Tri thức Doanh nghiệp (Ingestion Pipeline)" : "Enterprise Ingestion & Knowledge Extraction Pipeline"}
+            {isVi ? "Quy trình Thu nạp & Trích xuất Tri thức Doanh nghiệp" : "Enterprise Ingestion & Knowledge Extraction Pipeline"}
           </div>
 
           <div style={{
@@ -562,7 +599,7 @@ export default function ConnectorsView({ t = {}, lang = "vi" }) {
               loading={isSimulatingDrop}
               onClick={handleSimulateDrop}
             >
-              {isVi ? "+ Bắn tệp Thử nghiệm" : "+ Simulate File Drop"}
+              {isVi ? "Bắn tệp Thử nghiệm" : "Simulate File Drop"}
             </Button>
           }
           padding="0"
@@ -759,7 +796,7 @@ export default function ConnectorsView({ t = {}, lang = "vi" }) {
                     }}
                   >
                     <ShieldCheck size={15} color="#059669" />
-                    <span>{isVi ? "1-Click Nghiên cứu & Chấm điểm (Demo)" : "1-Click Research Demo"}</span>
+                    <span>{isVi ? "1-Click Nghiên cứu & Chấm điểm" : "1-Click Research Demo"}</span>
                   </button>
                   <button
                     onClick={() => setActiveOAuthTab("oauth")}
@@ -781,7 +818,7 @@ export default function ConnectorsView({ t = {}, lang = "vi" }) {
                     }}
                   >
                     <Key size={15} color="#2563eb" />
-                    <span>{isVi ? "Google Cloud Console (Live OAuth)" : "Google Cloud Console"}</span>
+                    <span>{isVi ? "Google Cloud Console (OAuth Thực tế)" : "Google Cloud Console"}</span>
                   </button>
                 </div>
 

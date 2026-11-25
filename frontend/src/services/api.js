@@ -3,7 +3,7 @@
  * Communicates with Python FastAPI backend (port 5000) with offline fallback
  */
 
-export const API_BASE = "http://localhost:5000/api";
+export const API_BASE = "http://127.0.0.1:5000/api";
 
 export function triggerConcurrentLoginKicked(message) {
   const kickMsg = message || "Tài khoản của bạn vừa được đăng nhập từ một thiết bị hoặc trình duyệt khác. Bạn đã được tự động đăng xuất để bảo vệ dữ liệu.";
@@ -49,12 +49,24 @@ export async function fetchEntities() {
   return null;
 }
 
-export async function verifyEntityApi(entityId, verified, auditor = "Dieu Hoang (CFO)") {
+export async function verifyEntityApi(entityId, verified, auditor = "Dieu Hoang (CFO)", currentUser = null) {
   try {
     const res = await fetch(`${API_BASE}/graph/verify`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getAuthHeaders(currentUser),
       body: JSON.stringify({ entityId, verified, auditor })
+    });
+    if (res.ok) return await res.json();
+  } catch (e) { }
+  return null;
+}
+
+export async function saveEntityPropertiesApi(entityId, properties, currentUser = null) {
+  try {
+    const res = await fetch(`${API_BASE}/graph/entity/${encodeURIComponent(entityId)}/properties`, {
+      method: "PUT",
+      headers: getAuthHeaders(currentUser),
+      body: JSON.stringify(properties)
     });
     if (res.ok) return await res.json();
   } catch (e) { }
@@ -395,10 +407,11 @@ export async function searchQdrant(query, collection = null, top_k = 10) {
 // COMBINED KNOWLEDGE EXPLORER API (NEO4J + QDRANT)
 // ============================================================================
 
-export async function searchKnowledgeExplorer(query, top_k = 8) {
+export async function searchKnowledgeExplorer(query, top_k = 8, currentUser = null) {
   try {
     const res = await fetch(`${API_BASE}/knowledge-explorer/search?query=${encodeURIComponent(query)}&top_k=${top_k}`, {
-      method: "POST"
+      method: "POST",
+      headers: getAuthHeaders(currentUser)
     });
     if (res.ok) return await res.json();
   } catch (e) {
@@ -708,7 +721,7 @@ export async function fetchRiskAlerts(roleOrUser = "standard", dept = "Kinh doan
 
 export async function fetchWatcherSyncStatus() {
   try {
-    const res = await fetch(`http://localhost:5000/api/v1/sync/file-watcher/status`);
+    const res = await fetch(`http://127.0.0.1:5000/api/v1/sync/file-watcher/status`);
     if (res.ok) return await res.json();
   } catch (e) {
     console.warn("[Watcher] fetchWatcherSyncStatus error:", e);
@@ -733,7 +746,7 @@ export async function triggerMockWatcherDrop(fileName = "HD_CungCap_ThietBi_2026
     formData.append("department", department);
     formData.append("file_name", fileName);
 
-    const res = await fetch(`http://localhost:5000/api/v1/sync/file-watcher`, {
+    const res = await fetch(`http://127.0.0.1:5000/api/v1/sync/file-watcher`, {
       method: "POST",
       headers: {
         "Authorization": "Bearer dev-agent-key"
@@ -991,7 +1004,7 @@ export async function deleteSop(sopId, currentUser = null) {
 
 export async function fetchGoogleConnectorStatus() {
   try {
-    const res = await fetch(`http://localhost:5000/api/v1/connectors/google/status`);
+    const res = await fetch(`http://127.0.0.1:5000/api/v1/connectors/google/status`);
     if (res.ok) return await res.json();
   } catch (e) {
     console.warn("[GoogleConnector] fetchGoogleConnectorStatus error:", e);
@@ -1001,7 +1014,7 @@ export async function fetchGoogleConnectorStatus() {
 
 export async function fetchGoogleAuthUrl() {
   try {
-    const res = await fetch(`http://localhost:5000/api/v1/connectors/google/auth-url`);
+    const res = await fetch(`http://127.0.0.1:5000/api/v1/connectors/google/auth-url`);
     if (res.ok) return await res.json();
   } catch (e) {
     console.warn("[GoogleConnector] fetchGoogleAuthUrl error:", e);
@@ -1009,11 +1022,11 @@ export async function fetchGoogleAuthUrl() {
   return null;
 }
 
-export async function configureGoogleOAuth(clientId, clientSecret, redirectUri) {
+export async function configureGoogleOAuth(clientId, clientSecret, redirectUri, currentUser = null) {
   try {
-    const res = await fetch(`http://localhost:5000/api/v1/connectors/google/configure`, {
+    const res = await fetch(`${API_BASE}/v1/connectors/google/configure`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getAuthHeaders(currentUser),
       body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, redirect_uri: redirectUri })
     });
     if (res.ok) return await res.json();
@@ -1023,10 +1036,11 @@ export async function configureGoogleOAuth(clientId, clientSecret, redirectUri) 
   return null;
 }
 
-export async function disconnectGoogleOAuth() {
+export async function disconnectGoogleOAuth(currentUser = null) {
   try {
-    const res = await fetch(`http://localhost:5000/api/v1/connectors/google/disconnect`, {
-      method: "POST"
+    const res = await fetch(`${API_BASE}/v1/connectors/google/disconnect`, {
+      method: "POST",
+      headers: getAuthHeaders(currentUser),
     });
     if (res.ok) return await res.json();
   } catch (e) {
@@ -1035,11 +1049,11 @@ export async function disconnectGoogleOAuth() {
   return null;
 }
 
-export async function mockConnectGoogle(email, organization) {
+export async function mockConnectGoogle(email, organization, currentUser = null) {
   try {
-    const res = await fetch(`http://localhost:5000/api/v1/connectors/google/mock-connect`, {
+    const res = await fetch(`${API_BASE}/v1/connectors/google/mock-connect`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getAuthHeaders(currentUser),
       body: JSON.stringify({ email, organization })
     });
     if (res.ok) return await res.json();
@@ -1049,10 +1063,11 @@ export async function mockConnectGoogle(email, organization) {
   return null;
 }
 
-export async function syncGoogleDrive() {
+export async function syncGoogleDrive(currentUser = null) {
   try {
-    const res = await fetch(`http://localhost:5000/api/v1/connectors/google/sync`, {
-      method: "POST"
+    const res = await fetch(`${API_BASE}/v1/connectors/google/sync`, {
+      method: "POST",
+      headers: getAuthHeaders(currentUser),
     });
     if (res.ok) return await res.json();
   } catch (e) {

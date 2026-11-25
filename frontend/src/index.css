@@ -17,21 +17,21 @@
   --rail-w-open: 240px;
   --topbar-h: 62px;
 
-  /* ── Radius ────────────────────────────────────────────── */
-  --r-xs: 3px;
-  --r-sm: 5px;
-  --r-md: 8px;
-  --r-lg: 12px;
-  --r-xl: 16px;
-  --r-2xl: 20px;
+  /* ── Radius (Enterprise B2B Crisp Geometry: Linear / Stripe style) ──────────────── */
+  --r-xs: 2px;
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 8px;
+  --r-xl: 10px;
+  --r-2xl: 12px;
 
   /* ── Shadows (Soft UI Evolution — improved, not neumorphic) */
-  --shadow-xs: 0 1px 2px rgba(0,0,0,0.04);
-  --shadow-sm: 0 1px 4px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04);
-  --shadow-md: 0 4px 12px rgba(0,0,0,0.07), 0 1px 3px rgba(0,0,0,0.04);
-  --shadow-lg: 0 10px 24px rgba(0,0,0,0.09), 0 2px 6px rgba(0,0,0,0.04);
-  --shadow-xl: 0 20px 40px rgba(0,0,0,0.12), 0 4px 10px rgba(0,0,0,0.06);
-  --shadow-focus: 0 0 0 3px rgba(37,99,235,0.18);
+  --shadow-xs: 0 1px 2px rgba(0,0,0,0.03);
+  --shadow-sm: 0 2px 6px -1px rgba(0,0,0,0.04), 0 1px 2px rgba(0,0,0,0.02);
+  --shadow-md: 0 6px 20px -3px rgba(8, 145, 178, 0.05), 0 2px 6px rgba(0,0,0,0.02);
+  --shadow-lg: 0 12px 32px -4px rgba(8, 145, 178, 0.08), 0 4px 10px rgba(0,0,0,0.03);
+  --shadow-xl: 0 20px 44px -6px rgba(8, 145, 178, 0.12), 0 6px 14px rgba(0,0,0,0.04);
+  --shadow-focus: 0 0 0 3px rgba(6, 182, 212, 0.18);
   --shadow-focus-danger: 0 0 0 3px rgba(220,38,38,0.18);
 
   /* ── Semantic Backgrounds & Surfaces Aliases ─────────── */
@@ -62,89 +62,116 @@ h1, h2, h3, h4, h5, h6 {
 
 /* ============================================================
    LIGHT MODE (PRIMARY & DEFAULT)
-   Clean white surfaces, precise slate text, navy trust anchors
+   Basic, clean, bright, and uncluttered (UI/UX Pro Max)
+   Tone Xanh Ngọc Lam làm điểm nhấn thanh lịch, viền trung tính gọn gàng
    ============================================================ */
 :root, [data-theme="light"] {
-  --void: #E8ECF2;
-  --base: #F4F6F9;
-  --base-alt: #ECEFF4;
-  --surface: #FFFFFF;
-  --surface-2: #F7F9FC;
-  --surface-3: #EDF2F7;
-  --surface-hover: #F1F4F9;
+  --void: #ffffff;
+  --base: #fbfdfe;        /* Trắng sáng ngà thanh nhã, quang độ cao, siêu sạch */
+  --base-alt: #f4f8fb;    
+  --surface: #ffffff;     /* Trắng tinh khiết cho Card & Khung làm việc */
+  --surface-2: #ffffff;   /* Ô input trắng sáng tinh khôi, không bị sụt xám */
+  --surface-3: #f1f6fa;   
+  --surface-hover: #f0fdfa;
   
-  --border: #DCE2EB;
-  --border-soft: #E8EDF4;
-  --border-strong: #CAD3DF;
-  --border-focus: #0284C7;
+  --border: #e8edf3;      /* Viền sáng mỏng mịn phản chiếu ánh sáng, không xám tối */
+  --border-soft: #f1f5f9; /* Viền ngăn cách cực nhẹ */
+  --border-strong: #cbd5e1; /* Xám trung bình */
+  --border-focus: #06b6d4;  /* Xanh ngọc lam rực sáng khi focus */
 
-  --text-1: #0F172A;
-  --text-2: #334155;
-  --text-3: #64748B;
-  --text-4: #94A3B8;
+  --text-1: #0f172a;      /* Slate-900 (Đen than đậm, rõ nét, dễ đọc) */
+  --text-2: #334155;      /* Slate-700 */
+  --text-3: #64748b;      /* Slate-500 */
+  --text-4: #94a3b8;      /* Slate-400 */
 
-  --navy: #0F233D;
-  --navy-light: #1E3A5F;
-  --blue: #2563EB;
-  --blue-dim: #DBEAFE;
-  --blue-soft: rgba(37, 99, 235, 0.08);
+  --navy: #0f172a;        
+  --navy-light: #164e63;  
+  --blue: #0891b2;        
+  --blue-dim: #f0fdfa;
+  --blue-soft: rgba(8, 145, 178, 0.08);
 
-  --cyan: #0891B2;
-  --cyan-dim: #CFFAFE;
-  --cyan-soft: rgba(8, 145, 178, 0.09);
-  --cyan-hover: #0E7490;
+  --cyan: #0891b2;        /* Xanh ngọc lam điểm nhấn chủ đạo */
+  --cyan-dim: #f0fdfa;
+  --cyan-soft: rgba(8, 145, 178, 0.08);
+  --cyan-hover: #0e7490;
+  --cyan-electric: #06b6d4;
+  --cyan-mint: #14b8a6;   
+  --nav-active-bg: rgba(8, 145, 178, 0.08);
+  --nav-active-border: rgba(8, 145, 178, 0.2);
+  --nav-active-text: #0891b2;
+
+  --brand: #0891b2;
+  --brand-hover: #0e7490;
+  --brand-soft: rgba(8, 145, 178, 0.08);
+  --brand-glow: none;
+  --brand-gradient: linear-gradient(135deg, #0891b2 0%, #06b6d4 100%);
+  --brand-gradient-hover: linear-gradient(135deg, #0e7490 0%, #0891b2 100%);
+  --brand-gradient-shadow: 0 3px 12px rgba(8, 145, 178, 0.25);
 
   --green: #059669;
-  --green-dim: #D1FAE5;
-  --green-soft: rgba(5, 150, 105, 0.09);
+  --green-dim: #ecfdf5;
+  --green-soft: rgba(5, 150, 105, 0.08);
 
-  --amber: #D97706;
-  --amber-dim: #FEF3C7;
-  --amber-soft: rgba(217, 119, 6, 0.09);
+  --amber: #ea580c;
+  --amber-dim: #fff7ed;
+  --amber-soft: rgba(234, 88, 12, 0.08);
 
-  --red: #DC2626;
-  --red-dim: #FEE2E2;
-  --red-soft: rgba(220, 38, 38, 0.09);
+  --red: #dc2626;
+  --red-dim: #fee2e2;
+  --red-soft: rgba(220, 38, 38, 0.08);
 
-  --white-v: #FFFFFF;
-  --chart-grid: #E8EDF4;
-  --graph-bg-1: rgba(8, 145, 178, 0.035);
-  --graph-bg-2: rgba(37, 99, 235, 0.03);
+  --white-v: #ffffff;
+  --chart-grid: #f1f5f9;
+  --graph-bg-1: rgba(8, 145, 178, 0.015);
+  --graph-bg-2: rgba(8, 145, 178, 0.02);
 }
 
 /* ============================================================
    DARK MODE (SECONDARY)
-   Graphite, Charcoal, Dark Navy, Electric Cyan
+   Midnight Petrol, Deep Ocean, Electric Cyan (#00E5FF)
    ============================================================ */
 [data-theme="dark"] {
-  --void: #090B0E;
-  --base: #0F1217;
-  --base-alt: #14181F;
-  --surface: #151921;
-  --surface-2: #1C222C;
-  --surface-3: #232B37;
-  --surface-hover: #1E2530;
+  --void: #010A12;
+  --base: #010F1A;
+  --base-alt: #021727;
+  --surface: #031B2C;
+  --surface-2: #052438;
+  --surface-3: #072D45;
+  --surface-hover: #09344F;
 
-  --border: #242B36;
-  --border-soft: #1B212B;
-  --border-strong: #333C4B;
+  --border: #0A3D5C;
+  --border-soft: #062B42;
+  --border-strong: #0E4E75;
   --border-focus: #38BDF8;
 
-  --text-1: #F1F5F9;
-  --text-2: #CBD5E1;
-  --text-3: #8291A5;
-  --text-4: #4E5D73;
+  --text-1: #F8FAFC;
+  --text-2: #E2E8F0;
+  --text-3: #94A3B8;
+  --text-4: #64748B;
 
-  --navy: #18263E;
-  --navy-light: #22385B;
-  --blue: #4F86F7;
-  --blue-dim: #1E335B;
-  --blue-soft: rgba(79, 134, 247, 0.12);
+  --navy: #010F1A;
+  --navy-light: #021727;
+  --blue: #38BDF8;
+  --blue-dim: #04243D;
+  --blue-soft: rgba(56, 189, 248, 0.14);
 
-  --cyan: #22D3EE;
-  --cyan-dim: #13424D;
-  --cyan-soft: rgba(34, 211, 238, 0.11);
-  --cyan-hover: #67E8F9;
+  --cyan: #38BDF8;
+  --cyan-dim: #04243D;
+  --cyan-soft: rgba(56, 189, 248, 0.14);
+  --cyan-hover: #0284C7;
+  --cyan-electric: #38BDF8;
+  --cyan-mint: #38BDF8;
+  --nav-active-bg: rgba(56, 189, 248, 0.12);
+  --nav-active-border: rgba(56, 189, 248, 0.35);
+  --nav-active-text: #38bdf8;
+
+  --brand: #38BDF8;
+  --brand-hover: #0284C7;
+  --brand-soft: rgba(56, 189, 248, 0.14);
+  --brand-glow: 0 0 20px rgba(56, 189, 248, 0.35);
+  --brand-gradient: linear-gradient(135deg, #0284c7 0%, #38bdf8 100%);
+  --brand-gradient-hover: linear-gradient(135deg, #0369a1 0%, #0284c7 100%);
+  --brand-gradient-shadow: 0 4px 16px rgba(56, 189, 248, 0.3);
 
   --green: #34D399;
   --green-dim: #164634;
@@ -196,18 +223,18 @@ body {
 }
 
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
-  border-radius: 4px;
+  background: #cbd5e1;
+  border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--text-3);
+  background: #94a3b8;
 }
 
 button {
@@ -749,17 +776,17 @@ svg {
   transform: scale(1.06);
 }
 .nav-item.active {
-  background: rgba(2, 132, 199, 0.08);
-  border-color: rgba(2, 132, 199, 0.22);
-  color: #0284c7;
-  box-shadow: none;
+  background: var(--nav-active-bg, #ecfeff);
+  border-color: var(--nav-active-border, #67e8f9);
+  color: var(--nav-active-text, #0891b2);
+  box-shadow: 0 1px 3px rgba(8, 145, 178, 0.08);
 }
 .nav-item.active .n-label {
-  color: #0284c7;
+  color: var(--nav-active-text, #0891b2);
   font-weight: 700;
 }
 .nav-item.active .n-icon {
-  color: #0284c7;
+  color: var(--nav-active-text, #0891b2);
   transform: none;
 }
 .nav-item .n-badge {
@@ -885,6 +912,23 @@ svg {
   flex: 1;
   overflow: hidden;
   position: relative;
+  background: var(--base);
+}
+
+.kpi-quick-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+@media (max-width: 900px) {
+  .kpi-quick-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+@media (max-width: 540px) {
+  .kpi-quick-strip {
+    grid-template-columns: 1fr !important;
+  }
 }
 
 .view {
@@ -894,6 +938,7 @@ svg {
   overflow-x: hidden;
   padding: 24px 28px 60px;
   display: none;
+  background: var(--base);
 }
 .view.active {
   display: block;
@@ -1072,15 +1117,17 @@ svg {
   border-color: var(--text-3);
 }
 .btn.primary {
-  background: #0284c7;
+  background: var(--brand-gradient, linear-gradient(135deg, #0891b2 0%, #00e5ff 100%));
   color: #ffffff;
   border-color: transparent;
-  box-shadow: 0 1px 3px rgba(2, 132, 199, 0.28);
+  box-shadow: var(--brand-gradient-shadow, 0 2px 10px rgba(8, 145, 178, 0.3));
+  text-shadow: 0 1px 2px rgba(0, 30, 50, 0.25);
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
 .btn.primary:hover {
-  background: #0369a1;
-  box-shadow: 0 2px 6px rgba(2, 132, 199, 0.4);
-  transform: translateY(-0.5px);
+  background: var(--brand-gradient-hover, linear-gradient(135deg, #0e7490 0%, #00cce6 100%));
+  box-shadow: 0 4px 14px rgba(0, 229, 255, 0.45);
+  transform: translateY(-1px);
 }
 .btn.danger {
   background: var(--red);
@@ -2982,8 +3029,10 @@ select:focus {
 }
 
 .btn-ui.btn-primary:hover:not(:disabled) {
-  background: #1D4ED8;
-  border-color: #1D4ED8;
+  background: var(--brand-gradient-hover, linear-gradient(135deg, #0e7490 0%, #00cce6 100%)) !important;
+  border-color: transparent !important;
+  box-shadow: 0 4px 14px rgba(0, 229, 255, 0.42) !important;
+  transform: translateY(-1px);
 }
 
 .btn-ui.btn-secondary:hover:not(:disabled) {
@@ -3004,6 +3053,26 @@ select:focus {
 .btn-ui.btn-danger:hover:not(:disabled) {
   background: #B91C1C;
   border-color: #B91C1C;
+}
+
+/* Cyan Accent Button (Basic, clean, solid) */
+.btn-gradient-cyan {
+  background: var(--cyan, #0891b2) !important;
+  color: #ffffff !important;
+  border: none !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05) !important;
+  text-shadow: none !important;
+  transition: all 0.15s ease !important;
+}
+
+.btn-gradient-cyan:hover:not(:disabled) {
+  background: var(--cyan-hover, #0e7490) !important;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1) !important;
+  transform: none !important;
+}
+
+.btn-gradient-cyan:active:not(:disabled) {
+  transform: translateY(0);
 }
 
 .input-ui:focus {
@@ -3089,38 +3158,221 @@ select:focus {
   }
 }
 
-/* DOCX Document Canvas Rendering */
-.docx-preview-sheet {
-  font-family: 'Times New Roman', 'Liberation Serif', serif, system-ui;
-  line-height: 1.6;
-  color: #1e293b;
-  background-color: #ffffff;
+/* Home Navigation Shortcuts Grid: exactly 4 columns on desktop, responsive on smaller screens */
+.home-shortcuts-grid {
+  display: grid !important;
+  grid-template-columns: repeat(4, 1fr) !important;
+  gap: 14px !important;
 }
-.docx-preview-sheet .docx {
-  background: transparent !important;
-  padding: 0 !important;
+
+@media (max-width: 1080px) {
+  .home-shortcuts-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
 }
-.docx-preview-sheet article {
-  padding: 0 !important;
+
+@media (max-width: 600px) {
+  .home-shortcuts-grid {
+    grid-template-columns: 1fr !important;
+  }
 }
-.docx-preview-sheet section.docx {
-  padding: 0 !important;
-  box-shadow: none !important;
-  margin-bottom: 2rem !important;
+
+/* Executive KPI Strip: exactly 4 columns on 1 single row on desktop */
+.exec-kpi-grid {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 18px !important;
 }
-.docx-preview-sheet table {
-  border-collapse: collapse !important;
-  width: 100% !important;
-  margin: 1rem 0 !important;
+
+@media (max-width: 1080px) {
+  .exec-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 16px !important;
+  }
 }
-.docx-preview-sheet table td,
-.docx-preview-sheet table th {
-  border: 1px solid #cbd5e1 !important;
-  padding: 6px 12px !important;
-  vertical-align: top;
+
+@media (max-width: 600px) {
+  .exec-kpi-grid {
+    grid-template-columns: 1fr !important;
+  }
 }
-.docx-preview-sheet p {
-  margin-bottom: 0.5rem;
+
+/* Document KPI Strip: Spacious, separated boxes with breathing room */
+.doc-kpi-grid {
+  display: grid !important;
+  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+  gap: 16px !important;
+  margin: 8px 0 16px 0 !important;
+}
+
+@media (max-width: 1260px) {
+  .doc-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 16px !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .doc-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 12px !important;
+  }
+}
+
+/* Ensure flex view containers preserve flex column layout and gap */
+.view.active.flex {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 22px !important;
+}
+
+/* ============================================================
+   DARK MODE OVERRIDES FOR TAILWIND MATERIAL / SURFACE TOKENS
+   Fixes bright white cards in DocumentsView, SopView, KnowledgeView, ReportsView
+   ============================================================ */
+[data-theme="dark"], html.dark {
+  color-scheme: dark;
+}
+
+[data-theme="dark"] .bg-surface-container-lowest,
+html.dark .bg-surface-container-lowest,
+[data-theme="dark"] .bg-surface-card,
+html.dark .bg-surface-card,
+[data-theme="dark"] .bg-white,
+html.dark .bg-white {
+  background-color: var(--surface, #031B2C) !important;
+  color: var(--text-1, #F8FAFC) !important;
+}
+
+[data-theme="dark"] .bg-surface-container-low,
+html.dark .bg-surface-container-low {
+  background-color: var(--surface-2, #052438) !important;
+  color: var(--text-1, #F8FAFC) !important;
+}
+
+[data-theme="dark"] .bg-surface-container,
+html.dark .bg-surface-container {
+  background-color: var(--surface-3, #072D45) !important;
+  color: var(--text-1, #F8FAFC) !important;
+}
+
+[data-theme="dark"] .bg-surface-container-high,
+html.dark .bg-surface-container-high {
+  background-color: var(--surface-hover, #09344F) !important;
+  color: var(--text-1, #F8FAFC) !important;
+}
+
+[data-theme="dark"] .bg-surface-container-highest,
+html.dark .bg-surface-container-highest {
+  background-color: #0c3e64 !important;
+  color: var(--text-1, #F8FAFC) !important;
+}
+
+[data-theme="dark"] .text-on-surface,
+html.dark .text-on-surface {
+  color: #F8FAFC !important;
+}
+
+[data-theme="dark"] .text-on-surface-variant,
+html.dark .text-on-surface-variant {
+  color: #94A3B8 !important;
+}
+
+[data-theme="dark"] .text-outline,
+html.dark .text-outline {
+  color: #64748B !important;
+}
+
+[data-theme="dark"] .text-text-primary,
+[data-theme="dark"] .text-gray-900,
+[data-theme="dark"] .text-slate-900,
+html.dark .text-text-primary,
+html.dark .text-gray-900,
+html.dark .text-slate-900 {
+  color: #F8FAFC !important;
+}
+
+[data-theme="dark"] .text-text-secondary,
+[data-theme="dark"] .text-gray-700,
+[data-theme="dark"] .text-slate-700,
+html.dark .text-text-secondary,
+html.dark .text-gray-700,
+html.dark .text-slate-700 {
+  color: #E2E8F0 !important;
+}
+
+[data-theme="dark"] .text-text-muted,
+[data-theme="dark"] .text-gray-500,
+[data-theme="dark"] .text-slate-500,
+html.dark .text-text-muted,
+html.dark .text-gray-500,
+html.dark .text-slate-500 {
+  color: #94A3B8 !important;
+}
+
+[data-theme="dark"] [class*="border-outline-variant"],
+html.dark [class*="border-outline-variant"] {
+  border-color: rgba(0, 229, 255, 0.16) !important;
+}
+
+/* Translucent tinted backgrounds for badge chips in Dark Mode */
+[data-theme="dark"] .bg-blue-50,
+html.dark .bg-blue-50 {
+  background-color: rgba(0, 229, 255, 0.12) !important;
+  color: #38bdf8 !important;
+}
+
+[data-theme="dark"] .bg-emerald-50,
+html.dark .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.15) !important;
+  color: #34d399 !important;
+}
+
+[data-theme="dark"] .bg-amber-50,
+html.dark .bg-amber-50 {
+  background-color: rgba(245, 158, 11, 0.15) !important;
+  color: #fbbf24 !important;
+}
+
+[data-theme="dark"] .bg-rose-50,
+[data-theme="dark"] .bg-red-50,
+html.dark .bg-rose-50,
+html.dark .bg-red-50 {
+  background-color: rgba(239, 68, 68, 0.15) !important;
+  color: #f87171 !important;
+}
+
+[data-theme="dark"] .bg-purple-50,
+html.dark .bg-purple-50 {
+  background-color: rgba(8, 145, 178, 0.15) !important;
+  color: #22d3ee !important;
+}
+
+[data-theme="dark"] .bg-cyan-50,
+html.dark .bg-cyan-50 {
+  background-color: rgba(6, 182, 212, 0.15) !important;
+  color: #22d3ee !important;
+}
+
+[data-theme="dark"] .bg-primary-fixed,
+html.dark .bg-primary-fixed {
+  background-color: rgba(56, 189, 248, 0.15) !important;
+  color: #38BDF8 !important;
+}
+
+[data-theme="dark"] .bg-secondary-fixed,
+html.dark .bg-secondary-fixed {
+  background-color: rgba(56, 189, 248, 0.15) !important;
+  color: #38BDF8 !important;
+}
+
+[data-theme="dark"] input,
+[data-theme="dark"] select,
+[data-theme="dark"] textarea,
+html.dark input,
+html.dark select,
+html.dark textarea {
+  color-scheme: dark;
 }
 
 

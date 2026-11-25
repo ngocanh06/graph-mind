@@ -1,12 +1,11 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { I18N } from "./data/i18n";
 import { INITIAL_DATA } from "./data/mockData";
 import { ENTERPRISE_ROLES } from "./data/roles";
-import { fetchHealth, fetchSignals, fetchEntities, getCurrentUserApi, getValidTokenForUser } from "./services/api";
+import { fetchHealth, fetchSignals, fetchEntities, getValidTokenForUser } from "./services/api";
 
 import Topbar from "./components/Topbar";
 import NavRail from "./components/NavRail";
-import DemoBanner from "./components/DemoBanner";
 import WatcherToast from "./components/WatcherToast";
 import { useWatcherEvents } from "./hooks/useWatcherEvents";
 import LandingPage from "./components/LandingPage";
@@ -25,6 +24,35 @@ import ReportsView from "./views/m4_decision_support/ReportsView";
 import AdminView from "./views/m6_admin_security/AdminView";
 import KnowledgeExplorerView from "./views/m5_multifacet_search/KnowledgeExplorerView";
 import ForgotPasswordPage from "./components/ForgotPasswordPage";
+
+class ErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { hasError: true, error };
+  }
+  componentDidCatch(error, errorInfo) {
+    console.error("[ErrorBoundary caught]:", error, errorInfo);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div style={{ padding: 40, textAlign: "center", color: "#dc2626", background: "var(--surface, #fff)", margin: 20, borderRadius: 12, border: "1px solid #fca5a5" }}>
+          <h2 style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>Đã xảy ra lỗi khi hiển thị giao diện</h2>
+          <pre style={{ textAlign: "left", background: "#fef2f2", padding: 16, borderRadius: 8, fontSize: 12, overflowX: "auto", color: "#991b1b" }}>
+            {String(this.state.error?.stack || this.state.error?.message || this.state.error)}
+          </pre>
+          <button onClick={() => { this.setState({ hasError: false, error: null }); window.location.reload(); }} style={{ marginTop: 16, padding: "8px 16px", borderRadius: 8, background: "#0284c7", color: "#fff", border: "none", cursor: "pointer", fontWeight: 700 }}>
+            Tải lại trang
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const VALID_VIEWS = [
   "home",
@@ -98,7 +126,7 @@ export default function App() {
     try {
       const saved = localStorage.getItem("aegis_user");
       if (saved) return JSON.parse(saved).id || "executive";
-    } catch (e) {}
+    } catch (e) { }
     return "executive";
   });
   const [currentUser, setCurrentUser] = useState(() => {
@@ -106,77 +134,19 @@ export default function App() {
       const saved = localStorage.getItem("aegis_user");
       if (saved) {
         const u = JSON.parse(saved);
-        if (u.id === "executive") return ENTERPRISE_ROLES.executive;
+        if (ENTERPRISE_ROLES[u?.id]) return ENTERPRISE_ROLES[u.id];
         return u;
       }
-    } catch (e) {}
+    } catch (e) { }
     return ENTERPRISE_ROLES.executive;
   });
   const [view, setView] = useState(initialRoute.view);
   const [pageMode, setPageMode] = useState(initialRoute.mode); // "app" | "landing" | "login"
   const [isRailOpen, setIsRailOpen] = useState(true);
   const [demoStep, setDemoStep] = useState(1);
-  const [selectedEntity, setSelectedEntity] = useState("29818");
+  const [selectedEntity, setSelectedEntity] = useState(null);
   const [selectedDocId, setSelectedDocId] = useState(null);
   const [initialCopilotQuery, setInitialCopilotQuery] = useState("");
-
-  // State cảnh báo bảo mật khi bị đá phiên do đăng nhập đồng thời
-  const [kickedNotice, setKickedNotice] = useState(() => {
-    try {
-      const msg = sessionStorage.getItem("aegis_kicked_notice");
-      if (msg) {
-        sessionStorage.removeItem("aegis_kicked_notice");
-        return msg;
-      }
-    } catch (e) {}
-    return "";
-  });
-
-  // Lắng nghe sự kiện bị đá phiên (Concurrent Login Kicked)
-  useEffect(() => {
-    const handleKicked = (e) => {
-      const msg = e.detail?.message || "Tài khoản của bạn vừa được đăng nhập từ một thiết bị hoặc trình duyệt khác. Bạn đã được tự động đăng xuất để bảo vệ dữ liệu.";
-      setKickedNotice(msg);
-      setPageMode("login");
-    };
-    window.addEventListener("graphmind:concurrent-login-kicked", handleKicked);
-    return () => window.removeEventListener("graphmind:concurrent-login-kicked", handleKicked);
-  }, []);
-
-  // Heartbeat kiểm tra phiên hoạt động định kỳ mỗi 3 giây + kiểm tra tức thì khi quay lại tab (focus / visibility)
-  useEffect(() => {
-    if (pageMode !== "app") return;
-
-    const checkSession = async () => {
-      const currentToken = localStorage.getItem("aegis_token");
-      if (!currentToken) return;
-      await getCurrentUserApi(currentToken);
-    };
-
-    // Kiểm tra ngay 1 lần sau 500ms
-    const initialTimer = setTimeout(checkSession, 500);
-
-    // Chu kỳ định kỳ mỗi 3 giây
-    const intervalId = setInterval(checkSession, 3000);
-
-    // Kiểm tra tức thì ngay khi người dùng chuyển focus hoặc active lại tab
-    const handleVisibilityOrFocus = () => {
-      if (document.visibilityState === "visible") {
-        checkSession();
-      }
-    };
-
-    window.addEventListener("focus", handleVisibilityOrFocus);
-    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
-
-    return () => {
-      clearTimeout(initialTimer);
-      clearInterval(intervalId);
-      window.removeEventListener("focus", handleVisibilityOrFocus);
-      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
-    };
-  }, [pageMode]);
-
 
   const {
     events: notifEvents,
@@ -192,14 +162,21 @@ export default function App() {
     const normView = (targetView === "graph" || targetView === "knowledge") ? "knowledge" : targetView;
     if (normView === "documents" && payload) {
       setSelectedDocId(payload);
-    } else if (normView === "knowledge" && payload) {
-      setSelectedEntity(payload);
+    } else if (normView === "knowledge") {
+      setSelectedEntity(payload || null);
     } else if (normView === "copilot" && payload) {
       const queryStr = typeof payload === "string" ? payload : payload.query || "";
       setInitialCopilotQuery(queryStr);
     }
     setView(normView);
   };
+
+  const workspaceRef = useRef(null);
+  useEffect(() => {
+    if (workspaceRef.current) {
+      workspaceRef.current.scrollTop = 0;
+    }
+  }, [view]);
 
   const [entities, setEntities] = useState(INITIAL_DATA.entities);
   const [signals, setSignals] = useState(INITIAL_DATA.signals);
@@ -210,6 +187,11 @@ export default function App() {
   // Apply theme to document element
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
+    if (theme === "dark") {
+      document.documentElement.classList.add("dark");
+    } else {
+      document.documentElement.classList.remove("dark");
+    }
     localStorage.setItem("aegis_theme", theme);
   }, [theme]);
 
@@ -218,9 +200,9 @@ export default function App() {
     localStorage.setItem("aegis_lang", lang);
   }, [lang]);
 
-  // Enable smooth window scrolling for Landing Page, Login & Forgot Password
+  // Enable smooth window scrolling for Landing Page & Login
   useEffect(() => {
-    if (pageMode === "landing" || pageMode === "login" || pageMode === "forgot_password") {
+    if (pageMode === "landing" || pageMode === "login") {
       document.documentElement.style.scrollBehavior = "smooth";
       document.documentElement.style.overflow = "auto";
       document.body.style.overflow = "auto";
@@ -239,13 +221,11 @@ export default function App() {
         window.history.replaceState(null, "", window.location.pathname + "#landing");
       } else if (pageMode === "login") {
         window.history.replaceState(null, "", window.location.pathname + "#login");
-      } else if (pageMode === "forgot_password") {
-        window.history.replaceState(null, "", window.location.pathname + "#forgot-password");
       } else if (pageMode === "app") {
         localStorage.setItem("aegis_current_view", view);
         window.history.replaceState(null, "", window.location.pathname + "#" + view);
       }
-    } catch (e) {}
+    } catch (e) { }
   }, [pageMode, view]);
 
   // Lắng nghe sự kiện hashchange nếu người dùng điều hướng bằng URL
@@ -254,8 +234,6 @@ export default function App() {
       const hash = window.location.hash.replace(/^#\/?/, "").toLowerCase();
       if (hash === "login") {
         setPageMode("login");
-      } else if (hash === "forgot-password" || hash === "forgot_password") {
-        setPageMode("forgot_password");
       } else if (hash === "landing") {
         setPageMode("landing");
       } else if (VALID_VIEWS.includes(hash)) {
@@ -294,7 +272,7 @@ export default function App() {
     try {
       localStorage.setItem("aegis_user", JSON.stringify(user));
       getValidTokenForUser(user);
-    } catch (e) {}
+    } catch (e) { }
     setView("home");
   };
 
@@ -302,7 +280,7 @@ export default function App() {
     try {
       localStorage.removeItem("aegis_token");
       localStorage.removeItem("aegis_auth_user");
-    } catch (e) {}
+    } catch (e) { }
     setPageMode("login");
   };
 
@@ -342,10 +320,7 @@ export default function App() {
   if (pageMode === "login") {
     return (
       <LoginPage
-        kickedNotice={kickedNotice}
-        onClearKickedNotice={() => setKickedNotice("")}
         onEnterPlatform={(authenticatedUser) => {
-          setKickedNotice("");
           const user = (authenticatedUser && authenticatedUser.id)
             ? authenticatedUser
             : (ENTERPRISE_ROLES[authenticatedUser] || ENTERPRISE_ROLES.executive);
@@ -354,7 +329,7 @@ export default function App() {
           setView(user.defaultView || "executive");
           try {
             localStorage.setItem("aegis_user", JSON.stringify(user));
-          } catch (e) {}
+          } catch (e) { }
           setPageMode("app");
         }}
         onBackToLanding={() => setPageMode("landing")}
@@ -384,7 +359,7 @@ export default function App() {
 
   // 3. ENTERPRISE WORKSPACE (ROLE-AWARE)
   return (
-    <div className="app-container" style={{ display: "flex", flexDirection: "column", height: "100vh", overflow: "hidden", background: "var(--bg-app)" }}>
+    <div className="app-container" style={{ display: "flex", flexDirection: "row", height: "100vh", width: "100vw", overflow: "hidden", background: "var(--bg-app)" }}>
       {/* Modern SaaS Watcher Toast Preview */}
       <WatcherToast
         event={toastEvent}
@@ -393,44 +368,46 @@ export default function App() {
         onNavigate={handleNavigate}
       />
 
-      <Topbar
-        view={view}
-        lang={lang}
-        theme={theme}
-        role={role}
-        currentUser={currentUser}
-        onThemeChange={setTheme}
-        onLangChange={setLang}
-        onRoleChange={handleRoleChange}
+      {/* ── 1. FULL VERTICAL SIDEBAR (100% HEIGHT) ───────────────── */}
+      <NavRail
+        currentView={view}
+        onNavigate={handleNavigate}
         onOpenLanding={() => setPageMode("landing")}
         onLogout={handleLogout}
-        onNavigate={handleNavigate}
+        isOpen={isRailOpen}
+        onToggleOpen={() => setIsRailOpen(!isRailOpen)}
         t={t}
-        apiConnected={apiConnected}
-        notifEvents={notifEvents}
-        notifUnreadCount={notifUnreadCount}
-        notifReadIds={notifReadIds}
-        onMarkNotifRead={markNotifRead}
-        onMarkAllNotifRead={markAllNotifRead}
+        lang={lang}
+        role={role}
+        currentUser={currentUser}
+        onRoleChange={handleRoleChange}
       />
 
-      {/* Main Content: Sidebar + Workspace */}
-      <div className="shell" style={{ display: "flex", flexDirection: "row", flex: 1, minHeight: 0, overflow: "hidden" }}>
-        <NavRail
-          currentView={view}
-          onNavigate={handleNavigate}
-          onOpenLanding={() => setPageMode("landing")}
-          onLogout={handleLogout}
-          isOpen={isRailOpen}
-          onToggleOpen={() => setIsRailOpen(!isRailOpen)}
-          t={t}
+      {/* ── 2. MAIN COLUMN: HEADER CONNECTED TO SIDEBAR + WORKSPACE ── */}
+      <div className="shell" style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, height: "100vh", overflow: "hidden", background: "var(--bg-app)" }}>
+        <Topbar
+          view={view}
           lang={lang}
+          theme={theme}
           role={role}
           currentUser={currentUser}
+          onThemeChange={setTheme}
+          onLangChange={setLang}
           onRoleChange={handleRoleChange}
+          onOpenLanding={() => setPageMode("landing")}
+          onLogout={handleLogout}
+          onNavigate={handleNavigate}
+          t={t}
+          apiConnected={apiConnected}
+          notifEvents={notifEvents}
+          notifUnreadCount={notifUnreadCount}
+          notifReadIds={notifReadIds}
+          onMarkNotifRead={markNotifRead}
+          onMarkAllNotifRead={markAllNotifRead}
         />
 
-        <main className="workspace" style={{ flex: 1, overflowY: "auto", minWidth: 0, background: "var(--bg-app)" }}>
+        <ErrorBoundary>
+        <main ref={workspaceRef} className="workspace" style={{ flex: 1, minHeight: 0, minWidth: 0, overflowY: "auto", overflowX: "hidden", background: "var(--base)" }}>
           {view === "home" && (
             <HomeView
               onNavigate={handleNavigate}
@@ -483,7 +460,7 @@ export default function App() {
           )}
 
           {view === "explorer" && (
-            <div style={{ height: "100%", overflowY: "auto", padding: 20 }}>
+            <div style={{ height: "100%", overflowY: "auto" }}>
               <KnowledgeExplorerView lang={lang} />
             </div>
           )}
@@ -552,6 +529,7 @@ export default function App() {
             />
           )}
         </main>
+        </ErrorBoundary>
       </div>
     </div>
   );

@@ -55,6 +55,8 @@ frontend/node_modules/
 .ruff_cache/
 .deepeval/
 coverage/
+.robot-results/
+.venv-robot/
 scratch/
 .cache_adv_csv/
 .demo_seed_cache/

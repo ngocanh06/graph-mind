@@ -1,64 +1,92 @@
 import React, { useState, useEffect } from "react";
-import {
-  Bot, Search, Share2, LayoutDashboard,
-  MessageSquare, AlertTriangle, RefreshCw, FileEdit,
-  ShieldAlert, Inbox, Sparkles, Wand2, Download, FileText,
-  Activity, ArrowRight, DollarSign, Clock, TrendingDown, CheckCircle2,
-  ExternalLink, Building2, ChevronRight, Check, Database, BarChart2
-} from "lucide-react";
-import { Button, Badge, Card, Modal, PageHeader } from "../../components/ui";
+import { Button, Badge, Card, Modal, PageHeader, StatCard } from "../../components/ui";
 import {
   fetchAssignedContracts,
   fetchRecentActivities,
   generateExecutiveBriefing,
-  fetchRiskAlerts
+  fetchRiskAlerts,
+  fetchContractDistribution
 } from "../../services/api";
 
 const RECENT_ACTIVITIES = [
   {
-    id: "act-1",
-    icon: MessageSquare,
-    badgeVariant: "info",
-    titleVi: 'Truy vấn AI Copilot: "Rà soát điều khoản bồi thường Hợp đồng CUAD_042"',
-    titleEn: 'AI Copilot query: "Review indemnification clauses in Contract CUAD_042"',
-    metaVi: "Thực hiện bởi Nguyễn Văn Nam (Kinh doanh) • Đã trích dẫn 3 nguồn",
-    metaEn: "By Nguyễn Văn Nam (Sales) • 3 sources cited",
-    timeVi: "12 phút trước",
-    timeEn: "12 min ago",
+    id: "act-order-75123",
+    icon: "fa-solid fa-file-invoice",
+    type: "ORDER",
+    title: "Đơn hàng mới #75123",
+    titleVi: "Đơn hàng mới #75123",
+    titleEn: "New Order #75123",
+    description: "Khách hàng Devin Phillips đã hoàn tất đơn hàng trị giá $209.92",
+    metaVi: "Khách hàng Devin Phillips đã hoàn tất đơn hàng trị giá $209.92",
+    metaEn: "Customer Devin Phillips completed order worth $209.92",
+    timestamp: "2014-06-30",
+    badge: "$209.92 USD"
   },
   {
-    id: "act-2",
-    icon: AlertTriangle,
-    badgeVariant: "warning",
-    titleVi: "Cảnh báo rủi ro hợp đồng: HĐ Cung ứng linh kiện #087 hết hạn trong 5 ngày",
-    titleEn: "Contract risk alert: Supply contract #087 expiring in 5 days",
-    metaVi: "Hệ thống tự động chuyển cảnh báo tới chuyên viên kinh doanh phụ trách",
-    metaEn: "System alert dispatched to assigned sales specialist",
-    timeVi: "1 giờ trước",
-    timeEn: "1h ago",
+    id: "act-order-75122",
+    icon: "fa-solid fa-file-invoice",
+    type: "ORDER",
+    title: "Đơn hàng mới #75122",
+    titleVi: "Đơn hàng mới #75122",
+    titleEn: "New Order #75122",
+    description: "Khách hàng Caleb Lal đã hoàn tất đơn hàng trị giá $34.22",
+    metaVi: "Khách hàng Caleb Lal đã hoàn tất đơn hàng trị giá $34.22",
+    metaEn: "Customer Caleb Lal completed order worth $34.22",
+    timestamp: "2014-06-30",
+    badge: "$34.22 USD"
   },
   {
-    id: "act-3",
-    icon: TrendingDown,
-    badgeVariant: "danger",
-    titleVi: "Cảnh báo sụt giảm: Khách hàng VIP Công ty Cơ khí Đông Nam giảm 30% đơn hàng",
-    titleEn: "Order cadence drop: VIP client Dong Nam Mechanics reduced orders by 30%",
-    metaVi: "Phân tích tự động từ dữ liệu bán hàng AdventureWorks ERP",
-    metaEn: "Automated telemetry from AdventureWorks ERP sales data",
-    timeVi: "3 giờ trước",
-    timeEn: "3h ago",
+    id: "act-order-75121",
+    icon: "fa-solid fa-file-invoice",
+    type: "ORDER",
+    title: "Đơn hàng mới #75121",
+    titleVi: "Đơn hàng mới #75121",
+    titleEn: "New Order #75121",
+    description: "Khách hàng Noah Hall đã hoàn tất đơn hàng trị giá $82.85",
+    metaVi: "Khách hàng Noah Hall đã hoàn tất đơn hàng trị giá $82.85",
+    metaEn: "Customer Noah Hall completed order worth $82.85",
+    timestamp: "2014-06-30",
+    badge: "$82.85 USD"
   },
   {
-    id: "act-4",
-    icon: FileText,
-    badgeVariant: "purple",
-    titleVi: "Tra cứu hồ sơ khách hàng: CUST-8491 Tập đoàn Viễn thông Alpha",
-    titleEn: "Client profile lookup: CUST-8491 Alpha Telecom Group",
-    metaVi: "Đối soát điều khoản thanh toán & doanh số 1.28 Tỷ VNĐ",
-    metaEn: "Reconciliation of payment terms & 1.28B VND pipeline",
-    timeVi: "Hôm qua",
-    timeEn: "Yesterday",
+    id: "act-order-75120",
+    icon: "fa-solid fa-file-invoice",
+    type: "ORDER",
+    title: "Đơn hàng mới #75120",
+    titleVi: "Đơn hàng mới #75120",
+    titleEn: "New Order #75120",
+    description: "Khách hàng Olivia Stewart đã hoàn tất đơn hàng trị giá $93.88",
+    metaVi: "Khách hàng Olivia Stewart đã hoàn tất đơn hàng trị giá $93.88",
+    metaEn: "Customer Olivia Stewart completed order worth $93.88",
+    timestamp: "2014-06-30",
+    badge: "$93.88 USD"
   },
+  {
+    id: "act-order-75119",
+    icon: "fa-solid fa-file-invoice",
+    type: "ORDER",
+    title: "Đơn hàng mới #75119",
+    titleVi: "Đơn hàng mới #75119",
+    titleEn: "New Order #75119",
+    description: "Khách hàng Alexandria Howard đã hoàn tất đơn hàng trị giá $46.72",
+    metaVi: "Khách hàng Alexandria Howard đã hoàn tất đơn hàng trị giá $46.72",
+    metaEn: "Customer Alexandria Howard completed order worth $46.72",
+    timestamp: "2014-06-30",
+    badge: "$46.72 USD"
+  },
+  {
+    id: "act-order-75118",
+    icon: "fa-solid fa-file-invoice",
+    type: "ORDER",
+    title: "Đơn hàng mới #75118",
+    titleVi: "Đơn hàng mới #75118",
+    titleEn: "New Order #75118",
+    description: "Khách hàng Frank Ramos đã hoàn tất đơn hàng trị giá $149.43",
+    metaVi: "Khách hàng Frank Ramos đã hoàn tất đơn hàng trị giá $149.43",
+    metaEn: "Customer Frank Ramos completed order worth $149.43",
+    timestamp: "2014-06-30",
+    badge: "$149.43 USD"
+  }
 ];
 
 // Danh sách hợp đồng thực tế của chuyên viên kinh doanh phụ trách
@@ -113,149 +141,17 @@ const SALES_CONTRACTS = [
   },
 ];
 
-const EXECUTIVE_CARDS = [
-  {
-    id: "executive",
-    Icon: LayoutDashboard,
-    iconColor: "var(--green, #059669)",
-    iconBg: "var(--green-soft, rgba(5,150,105,0.08))",
-    labelVi: "Dashboard Điều hành",
-    labelEn: "Executive Dashboard",
-    ctaVi: "Xem KPI",
-    ctaEn: "View KPIs",
-    descVi: "Theo dõi doanh thu, đối tác chiến lược và chỉ số rủi ro điều khoản tự động.",
-    descEn: "Track revenue, strategic partners and automated clause risk indicators.",
-    roles: ["executive", "it_admin"],
-  },
-  {
-    id: "reports",
-    Icon: BarChart2,
-    iconColor: "#7c3aed",
-    iconBg: "rgba(124, 58, 237, 0.08)",
-    labelVi: "Báo cáo phòng ban",
-    labelEn: "Department Reports",
-    ctaVi: "Xem báo cáo",
-    ctaEn: "View Reports",
-    descVi: "Theo dõi các chỉ số hoạt động, rà soát văn bản và ký duyệt báo cáo phòng ban.",
-    descEn: "Track departmental metrics, review documents and sign off reports.",
-    roles: ["knowledge_manager"],
-  },
-  {
-    id: "risk",
-    Icon: AlertTriangle,
-    iconColor: "#D97706",
-    iconBg: "rgba(217,119,6,0.08)",
-    labelVi: "Cảnh báo rủi ro toàn diện",
-    labelEn: "Enterprise Risk Center",
-    ctaVi: "Xem rủi ro",
-    ctaEn: "View risks",
-    descVi: "Phát hiện sớm các bất thường pháp lý và suy giảm doanh thu toàn doanh nghiệp (BR-05).",
-    descEn: "Early detection of legal anomalies and enterprise-wide revenue dips (BR-05).",
-    roles: ["executive", "it_admin"],
-  },
-  {
-    id: "risk",
-    Icon: AlertTriangle,
-    iconColor: "#D97706",
-    iconBg: "rgba(217,119,6,0.08)",
-    labelVi: "Cảnh báo rủi ro phòng ban",
-    labelEn: "Department Risk Alerts",
-    ctaVi: "Xem rủi ro",
-    ctaEn: "View risks",
-    descVi: "Giám sát hợp đồng sắp mãn hạn và biến động đơn hàng trong phạm vi phòng ban (BR-02/BR-04).",
-    descEn: "Track expiring contracts and order cadence dips within assigned department scope (BR-02/BR-04).",
-    roles: ["knowledge_manager"],
-  },
-  {
-    id: "knowledge",
-    Icon: Share2,
-    iconColor: "#8B5CF6",
-    iconBg: "rgba(139, 92, 246, 0.08)",
-    labelVi: "Knowledge Graph",
-    labelEn: "Knowledge Graph",
-    ctaVi: "Khám phá",
-    ctaEn: "Explore",
-    descVi: "Khám phá mạng lưới liên kết thực thể, quan hệ pháp lý và đồ thị bằng chứng RAG.",
-    descEn: "Explore entity network, legal relationships and GraphRAG evidence graph.",
-    roles: ["executive", "knowledge_manager", "it_admin"],
-  },
-  {
-    id: "copilot",
-    Icon: Bot,
-    iconColor: "var(--blue, #2563EB)",
-    iconBg: "var(--blue-soft, rgba(37,99,235,0.08))",
-    labelVi: "AI Copilot Chiến lược",
-    labelEn: "Strategic AI Copilot",
-    ctaVi: "Vào hỏi AI",
-    ctaEn: "Ask AI",
-    descVi: "Hỏi đáp ngôn ngữ tự nhiên Hybrid GraphRAG, trích dẫn nguồn xác thực hợp đồng & CRM.",
-    descEn: "Natural language Q&A with Hybrid GraphRAG, citing verified contract & CRM sources.",
-    roles: ["executive", "knowledge_manager", "it_admin", "standard"],
-  },
+const EXEC_SUGGESTIONS = [
+  { textVi: "Hợp đồng nào sắp hết hạn trong 30 ngày?", textEn: "Contracts expiring in 30 days", icon: "fa-solid fa-clock" },
+  { textVi: "Rà soát điều khoản giới hạn trách nhiệm (CUAD)", textEn: "Review liability caps (CUAD)", icon: "fa-solid fa-shield-halved" },
+  { textVi: "Khách hàng nào có doanh số cao nhất ERP?", textEn: "Top revenue customers in ERP", icon: "fa-solid fa-chart-line" },
+  { textVi: "Tóm tắt rủi ro pháp lý quý này", textEn: "Summarize legal risks this quarter", icon: "fa-solid fa-file-contract" },
 ];
 
-// Phím tắt tác nghiệp chuyên biệt cho Nhân viên Kinh doanh (Standard Role)
-const EMPLOYEE_SHORTCUTS = [
-  {
-    id: "search",
-    Icon: Search,
-    iconColor: "var(--cyan, #0891B2)",
-    iconBg: "var(--cyan-soft, rgba(8,145,178,0.08))",
-    labelVi: "Tìm kiếm thông minh",
-    labelEn: "Smart Search",
-    ctaVi: "Tra cứu ngay",
-    ctaEn: "Search now",
-    descVi: "Tra cứu tức thì khách hàng, đơn hàng ERP AdventureWorks và điều khoản hợp đồng.",
-    descEn: "Instantly lookup customers, ERP AdventureWorks orders, and contract clauses.",
-  },
-  {
-    id: "copilot",
-    Icon: Bot,
-    iconColor: "var(--blue, #2563EB)",
-    iconBg: "var(--blue-soft, rgba(37,99,235,0.08))",
-    labelVi: "Trợ lý AI Copilot",
-    labelEn: "AI Copilot",
-    ctaVi: "Hỏi đáp AI",
-    ctaEn: "Ask Copilot",
-    descVi: "Trợ lý đàm phán hợp đồng, phân tích điều khoản phạt & soạn thảo phụ lục gia hạn.",
-    descEn: "Negotiation assistant: analyze penalty clauses & draft contract renewal addendums.",
-  },
-  {
-    id: "documents",
-    Icon: FileText,
-    iconColor: "#059669",
-    iconBg: "rgba(5,150,105,0.08)",
-    labelVi: "Kho hợp đồng Kinh doanh",
-    labelEn: "Sales Documents",
-    ctaVi: "Xem chi tiết",
-    ctaEn: "View details",
-    descVi: "Khám phá 510 tài liệu hợp đồng CUAD và bảng kê dữ liệu bán hàng AdventureWorks.",
-    descEn: "Explore 510 CUAD contracts and AdventureWorks sales datasets (Read-Only).",
-  },
-  {
-    id: "risk",
-    Icon: AlertTriangle,
-    iconColor: "#D97706",
-    iconBg: "rgba(217,119,6,0.08)",
-    labelVi: "Cảnh báo rủi ro Kinh doanh",
-    labelEn: "Sales Risk Alerts",
-    ctaVi: "Xử lý rủi ro",
-    ctaEn: "Handle risks",
-    descVi: "Giám sát 2 cảnh báo khẩn: hợp đồng sắp hết hạn (5 ngày) và sụt giảm đơn hàng.",
-    descEn: "Monitor 2 critical alerts: expiring contracts (5 days) and client order drops.",
-  },
-  {
-    id: "reports",
-    Icon: Activity,
-    iconColor: "#8B5CF6",
-    iconBg: "rgba(139, 92, 246, 0.08)",
-    labelVi: "Báo cáo ca làm việc",
-    labelEn: "Shift Reports",
-    ctaVi: "Xem báo cáo",
-    ctaEn: "View reports",
-    descVi: "Theo dõi số lượng ca việc đã xử lý, doanh số bảo vệ và điểm tuân thủ SOP.",
-    descEn: "Track resolved cases, protected revenue pipeline, and SOP compliance score.",
-  },
+const SALES_SUGGESTIONS = [
+  { textVi: "Kiểm tra hợp đồng của khách hàng CUST-29818", textEn: "Check contract for client CUST-29818", icon: "fa-solid fa-magnifying-glass" },
+  { textVi: "Điều khoản thanh toán HĐ Aduro Biotech", textEn: "Payment terms in Aduro Biotech", icon: "fa-solid fa-file-lines" },
+  { textVi: "Hợp đồng nào của tôi cần gia hạn?", textEn: "Which contracts need renewal?", icon: "fa-solid fa-clock" },
 ];
 
 export default function HomeView({ onNavigate, role = "executive", currentUser, lang = "vi", t = {} }) {
@@ -263,11 +159,21 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
   const isStandardSales = role === "standard" || role === "sales" || currentUser?.roleKey === "SALES_OPS" || currentUser?.id === "standard";
   const isExec = role === "executive" || role === "it_admin" || currentUser?.id === "executive" || currentUser?.id === "it_admin";
   const isManager = role === "knowledge_manager" || currentUser?.id === "knowledge_manager";
+  const [omnibarQuery, setOmnibarQuery] = useState("");
   const [showBriefing, setShowBriefing] = useState(false);
   const [loadingBriefing, setLoadingBriefing] = useState(false);
   const [briefingText, setBriefingText] = useState("");
   const [liveActivities, setLiveActivities] = useState([]);
   const [riskCount, setRiskCount] = useState(13);
+  const [contractDist, setContractDist] = useState(null);
+  const [deptChartMode, setDeptChartMode] = useState("donut"); // "donut" | "bars"
+  const [hoveredDept, setHoveredDept] = useState(null);
+
+  const handleOmnibarSubmit = (customQuery) => {
+    const q = (customQuery !== undefined ? customQuery : omnibarQuery).trim();
+    if (!q) return;
+    onNavigate("copilot", q);
+  };
 
   const [liveContracts, setLiveContracts] = useState([]);
   const [liveRiskSummary, setLiveRiskSummary] = useState(null);
@@ -298,18 +204,24 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
   }, [role]);
 
   useEffect(() => {
-    fetchRecentActivities(4).then((res) => {
+    fetchRecentActivities(6).then((res) => {
       if (res && res.success && res.data && res.data.length > 0) {
         setLiveActivities(res.data);
       }
-    }).catch(() => {});
+    }).catch(() => { });
 
     fetchRiskAlerts().then((res) => {
       if (res && res.success) {
         setRiskCount(res.totalAlerts || 13);
       }
-    }).catch(() => {});
-  }, []);
+    }).catch(() => { });
+
+    fetchContractDistribution(currentUser).then((res) => {
+      if (res && res.success) {
+        setContractDist(res.data);
+      }
+    }).catch(() => { });
+  }, [currentUser]);
 
   const handleGenerateBriefing = async () => {
     setLoadingBriefing(true);
@@ -333,149 +245,176 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
   // =========================================================================
   if (isStandardSales) {
     return (
-      <div style={{ padding: "28px 32px 48px", maxWidth: 1400, margin: "0 auto", boxSizing: "border-box" }}>
-        {/* ── HEADER BAN NGHIEP VU ────────────────────────────── */}
-        <PageHeader
-          title={isVi ? `Bàn làm việc Kinh doanh — ${userName}` : `Sales Operations Workspace — ${userName}`}
-          subtitle={
-            isVi
-              ? "Theo dõi danh sách hợp đồng phụ trách, xử lý cảnh báo rủi ro khách hàng và sử dụng phím tắt tác nghiệp nhanh."
-              : "Monitor assigned customer contracts, resolve operational risk alerts, and access quick workflow shortcuts."
-          }
-          badge={isVi ? "Chuyên viên Kinh doanh · Phòng Kinh doanh" : "Sales Executive · Sales Dept"}
-          actions={
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-              <Button
-                variant="primary"
-                size="md"
-                icon={Bot}
-                onClick={() => onNavigate("copilot")}
-              >
-                {isVi ? "Hỏi đáp AI Copilot" : "Ask AI Copilot"}
-              </Button>
-              <Button
-                variant="secondary"
-                size="md"
-                icon={Search}
-                onClick={() => onNavigate("search")}
-              >
-                {isVi ? "Tìm kiếm thông minh" : "Smart Search"}
-              </Button>
-              <Button
-                variant="ghost"
-                size="md"
-                icon={AlertTriangle}
-                onClick={() => onNavigate("risk")}
-                style={{ color: "var(--amber, #D97706)" }}
-              >
-                {isVi ? "Cảnh báo rủi ro (2)" : "Risk Alerts (2)"}
-              </Button>
-            </div>
-          }
-        />
-
-        {/* ── SECTION 1: PHÍM TẮT TÁC NGHIỆP CỦA NHÂN VIÊN ───── */}
-        <div style={{ marginBottom: "28px" }}>
-          <div
-            style={{
-              fontSize: "11px",
-              fontWeight: 700,
-              textTransform: "uppercase",
-              letterSpacing: "0.06em",
-              color: "var(--text-4, #94A3B8)",
-              marginBottom: "12px",
-            }}
-          >
-            {isVi ? "PHÍM TẮT TÁC NGHIỆP NHÂN VIÊN (QUICK WORKFLOWS)" : "EMPLOYEE WORKFLOW SHORTCUTS"}
+      <div style={{ background: "var(--base)", minHeight: "100%", padding: "28px 32px 48px", maxWidth: 1400, margin: "0 auto", boxSizing: "border-box" }}>
+        {/* ── HERO OMNIBAR: SALES WORKSPACE ──────────────────── */}
+        <div
+          style={{
+            background: "var(--surface, #ffffff)",
+            border: "1px solid var(--border, #e8edf3)",
+            borderRadius: "16px",
+            padding: "24px 28px",
+            marginBottom: "24px",
+            boxShadow: "0 8px 30px -4px rgba(8, 145, 178, 0.06), 0 2px 6px rgba(0, 0, 0, 0.02)",
+          }}
+        >
+          <div style={{ marginBottom: "16px" }}>
+            <h2 style={{ fontSize: "17px", fontWeight: 700, color: "var(--text-1, #0f172a)", margin: "0 0 4px 0", fontFamily: "var(--f-display)" }}>
+              {isVi ? `Bàn làm việc Kinh doanh — ${userName}` : `Sales Operations Workspace — ${userName}`}
+            </h2>
+            <p style={{ fontSize: "13px", color: "var(--text-3, #64748b)", margin: 0 }}>
+              {isVi
+                ? "Tra cứu điều khoản hợp đồng khách hàng phụ trách, đối soát dữ liệu bán hàng & cảnh báo."
+                : "Search client contracts, reconcile sales records, and resolve customer risks."}
+            </p>
           </div>
 
+          {/* Input box */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              background: "var(--surface-2, #ffffff)",
+              border: "1.5px solid var(--border, #d9e3ed)",
+              borderRadius: "12px",
+              padding: "10px 16px",
+              boxSizing: "border-box",
+              boxShadow: "0 2px 6px -1px rgba(0, 0, 0, 0.02)",
+            }}
+          >
+            <i className="fa-solid fa-magnifying-glass" style={{ color: "var(--cyan, #0891b2)", fontSize: 16 }} />
+            <input
+              type="text"
+              value={omnibarQuery}
+              onChange={(e) => setOmnibarQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleOmnibarSubmit();
+              }}
+              placeholder={
+                isVi
+                  ? "Hỏi Copilot về hợp đồng khách hàng, điều khoản phạt hoặc doanh số... (Nhấn Enter)"
+                  : "Ask Copilot about customer contracts, penalty terms or revenue... (Press Enter)"
+              }
+              style={{
+                flex: 1,
+                border: "none",
+                background: "transparent",
+                outline: "none",
+                fontSize: "13.5px",
+                color: "var(--text-1, #0f172a)",
+                fontFamily: "var(--f-body)",
+              }}
+            />
+            <button
+              onClick={() => handleOmnibarSubmit()}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "9px 18px",
+                borderRadius: "9px",
+                fontSize: "12.5px",
+                fontWeight: 600,
+                cursor: "pointer",
+                flexShrink: 0,
+                background: "linear-gradient(135deg, #0891b2 0%, #06b6d4 100%)",
+                color: "#ffffff",
+                border: "none",
+                boxShadow: "0 3px 12px rgba(8, 145, 178, 0.28)",
+              }}
+            >
+              <i className="fa-solid fa-arrow-right" style={{ fontSize: 12 }} />
+              <span>{isVi ? "Hỏi Copilot" : "Ask Copilot"}</span>
+            </button>
+          </div>
+
+          {/* Quick prompt chips */}
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px", marginTop: "14px" }}>
+            <span style={{ fontSize: "11.5px", color: "var(--text-3, #64748b)", fontWeight: 600 }}>
+              {isVi ? "Gợi ý 1-chạm:" : "Quick Prompts:"}
+            </span>
+            {SALES_SUGGESTIONS.map((item, idx) => {
+              const promptText = isVi ? item.textVi : item.textEn;
+              return (
+                <button
+                  key={idx}
+                  onClick={() => handleOmnibarSubmit(promptText)}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    padding: "5px 13px",
+                    borderRadius: "999px",
+                    background: "var(--surface, #ffffff)",
+                    border: "1px solid var(--border, #e8edf3)",
+                    color: "var(--text-2, #334155)",
+                    fontSize: "11.5px",
+                    fontWeight: 500,
+                    cursor: "pointer",
+                    boxShadow: "0 1px 3px rgba(0, 0, 0, 0.02)",
+                    transition: "all 0.15s ease",
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.borderColor = "var(--cyan-electric, #06b6d4)";
+                    e.currentTarget.style.color = "var(--cyan, #0891b2)";
+                    e.currentTarget.style.background = "var(--cyan-dim, #f0fdfa)";
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.borderColor = "var(--border, #e8edf3)";
+                    e.currentTarget.style.color = "var(--text-2, #334155)";
+                    e.currentTarget.style.background = "var(--surface, #ffffff)";
+                  }}
+                >
+                  <i className={item.icon} style={{ fontSize: 10, color: "var(--cyan, #0891b2)" }} />
+                  <span>{promptText}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* ── SECTION: 3 CHỈ SỐ NHỊP TIM CA TRỰC ─────────────── */}
+        <div style={{ marginBottom: "24px" }}>
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
+              gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
               gap: "16px",
             }}
           >
-            {EMPLOYEE_SHORTCUTS.map((item) => {
-              const IconComp = item.Icon;
-              return (
-                <Card
-                  key={item.id}
-                  hoverable
-                  onClick={() => onNavigate(item.id)}
-                  padding="18px 20px"
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    justifyContent: "space-between",
-                    borderRadius: "14px",
-                    border: "1px solid var(--border-subtle, #E2E8F0)",
-                  }}
-                >
-                  <div>
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        marginBottom: "14px",
-                      }}
-                    >
-                      <div
-                        style={{
-                          width: 38,
-                          height: 38,
-                          borderRadius: "10px",
-                          background: item.iconBg,
-                          color: item.iconColor,
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                        }}
-                      >
-                        <IconComp size={18} strokeWidth={2} />
-                      </div>
-
-                      <span
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "4px",
-                          fontSize: "12px",
-                          fontWeight: 600,
-                          color: "var(--blue, #2563EB)",
-                        }}
-                      >
-                        <span>{isVi ? item.ctaVi : item.ctaEn}</span>
-                        <ArrowRight size={13} />
-                      </span>
-                    </div>
-
-                    <h3
-                      style={{
-                        fontSize: "14.5px",
-                        fontWeight: 700,
-                        color: "var(--text-1, #0F172A)",
-                        margin: "0 0 6px 0",
-                      }}
-                    >
-                      {isVi ? item.labelVi : item.labelEn}
-                    </h3>
-
-                    <p
-                      style={{
-                        fontSize: "12px",
-                        color: "var(--text-3, #64748B)",
-                        lineHeight: 1.45,
-                        margin: 0,
-                      }}
-                    >
-                      {isVi ? item.descVi : item.descEn}
-                    </p>
-                  </div>
-                </Card>
-              );
-            })}
+            <StatCard
+              title={isVi ? "Doanh số ca / Khu vực" : "Assigned Sales Pipeline"}
+              value="$2.05M USD"
+              change="+8.2%"
+              isPositive={true}
+              subtext={isVi ? "3 đối tác doanh nghiệp VIP" : "3 key enterprise clients"}
+              icon="fa-solid fa-wallet"
+              iconColor="#0891b2"
+              iconBg="rgba(8, 145, 178, 0.09)"
+              onClick={() => onNavigate("documents")}
+            />
+            <StatCard
+              title={isVi ? "Hợp đồng Phụ trách" : "Managed Contracts"}
+              value={liveContracts.length > 0 ? `${liveContracts.length} hợp đồng` : "3 hợp đồng"}
+              change={isVi ? "Đang hiệu lực" : "Active"}
+              isPositive={true}
+              subtext={isVi ? "Aduro Biotech, Atento, LinkPlus" : "Aduro Biotech, Atento, LinkPlus"}
+              icon="fa-solid fa-file-contract"
+              iconColor="#059669"
+              iconBg="rgba(5, 150, 105, 0.09)"
+              onClick={() => onNavigate("documents")}
+            />
+            <StatCard
+              title={isVi ? "Cảnh báo Điều khoản" : "Contract Risk Alerts"}
+              value="2 cảnh báo"
+              change={isVi ? "Cần rà soát" : "Needs Review"}
+              isPositive={false}
+              subtext={isVi ? "Thiếu giới hạn trách nhiệm & chấm dứt" : "Missing liability cap & termination"}
+              icon="fa-solid fa-triangle-exclamation"
+              iconColor="#d97706"
+              iconBg="rgba(217, 119, 6, 0.09)"
+              onClick={() => onNavigate("risk")}
+            />
           </div>
         </div>
 
@@ -484,9 +423,9 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
           style={{
             marginBottom: "28px",
             padding: "16px 20px",
-            background: "linear-gradient(135deg, rgba(239,68,68,0.06) 0%, rgba(245,158,11,0.08) 100%)",
-            border: "1px solid rgba(239,68,68,0.25)",
-            borderRadius: "14px",
+            background: "rgba(220, 38, 38, 0.03)",
+            border: "1px solid rgba(220, 38, 38, 0.2)",
+            borderRadius: "12px",
             display: "flex",
             flexWrap: "wrap",
             alignItems: "center",
@@ -497,10 +436,10 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
           <div style={{ display: "flex", alignItems: "center", gap: "14px", minWidth: 280 }}>
             <div
               style={{
-                width: 40,
-                height: 40,
-                borderRadius: "10px",
-                background: "rgba(220,38,38,0.12)",
+                width: 38,
+                height: 38,
+                borderRadius: "8px",
+                background: "rgba(220, 38, 38, 0.1)",
                 color: "#DC2626",
                 display: "flex",
                 alignItems: "center",
@@ -508,13 +447,13 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
                 flexShrink: 0,
               }}
             >
-              <ShieldAlert size={20} strokeWidth={2.2} />
+              <i className="fa-solid fa-shield-halved" style={{ fontSize: 18 }} />
             </div>
             <div>
               <div style={{ fontSize: "14px", fontWeight: 700, color: "#991B1B" }}>
                 {isVi ? "2 Cảnh báo rủi ro phòng Kinh doanh cần xử lý trong ca" : "2 Sales Risk Alerts Require Attention"}
               </div>
-              <div style={{ fontSize: "12.5px", color: "#7F1D1D", marginTop: "2px" }}>
+              <div style={{ fontSize: "12.5px", color: "var(--text-2, #334155)", marginTop: "2px" }}>
                 {isVi
                   ? "HĐ #087 (Viễn thông Alpha) hết hạn sau 5 ngày & Khách hàng Cơ khí Đông Nam giảm 30% đơn hàng."
                   : "Contract #087 (Alpha Telecom) expires in 5 days & Dong Nam Mechanics dropped orders by 30%."}
@@ -526,7 +465,7 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
             <Button
               variant="danger"
               size="sm"
-              icon={Bot}
+              icon="fa-solid fa-robot"
               onClick={() => onNavigate("copilot")}
             >
               {isVi ? "Xử lý với AI Copilot" : "Resolve with Copilot"}
@@ -536,7 +475,7 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
               size="sm"
               onClick={() => onNavigate("risk")}
             >
-              {isVi ? "Xem chi tiết rủi ro →" : "View Risk Details →"}
+              {isVi ? "Xem chi tiết rủi ro" : "View Risk Details"}
             </Button>
           </div>
         </div>
@@ -546,7 +485,7 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
           <Card
             title={
               <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                <span>{isVi ? "Danh sách Hợp đồng Khách hàng phụ trách (Active Contracts)" : "Assigned Client Contracts"}</span>
+                <span>{isVi ? "Danh sách Hợp đồng Khách hàng phụ trách" : "Assigned Client Contracts"}</span>
                 {liveContracts.length > 0 && (
                   <span style={{ fontSize: "11px", fontWeight: 700, color: "#059669", background: "rgba(16,185,129,0.1)", padding: "2px 8px", borderRadius: "999px", border: "1px solid rgba(16,185,129,0.25)" }}>
                     ● Live Neo4j & Qdrant
@@ -563,10 +502,10 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
               <Button
                 variant="ghost"
                 size="sm"
-                icon={FileText}
+                icon="fa-solid fa-folder-open"
                 onClick={() => onNavigate("documents")}
               >
-                {isVi ? "Mở Kho tài liệu →" : "Open Documents →"}
+                {isVi ? "Mở Kho tài liệu" : "Open Documents"}
               </Button>
             }
             padding="0"
@@ -603,8 +542,8 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
                                 width: 32,
                                 height: 32,
                                 borderRadius: "8px",
-                                background: isCritical ? "rgba(220,38,38,0.1)" : isWarning ? "rgba(217,119,6,0.1)" : "rgba(37,99,235,0.08)",
-                                color: isCritical ? "#DC2626" : isWarning ? "#D97706" : "#2563EB",
+                                background: isCritical ? "rgba(220,38,38,0.1)" : isWarning ? "rgba(217,119,6,0.1)" : "rgba(8,145,178,0.08)",
+                                color: isCritical ? "#DC2626" : isWarning ? "#D97706" : "#0891b2",
                                 display: "flex",
                                 alignItems: "center",
                                 justifyContent: "center",
@@ -614,7 +553,7 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
                               onClick={() => onNavigate("documents", contract.docId || contract.id)}
                               title={isVi ? "Xem văn bản gốc" : "View raw document"}
                             >
-                              <FileText size={16} />
+                              <i className="fa-solid fa-file-lines" style={{ fontSize: 16 }} />
                             </div>
                             <div>
                               <div
@@ -624,7 +563,7 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
                                   cursor: "pointer",
                                 }}
                                 onClick={() => onNavigate("documents", contract.docId || contract.id)}
-                                onMouseEnter={(e) => (e.currentTarget.style.color = "var(--primary, #2563EB)")}
+                                onMouseEnter={(e) => (e.currentTarget.style.color = "var(--brand, #0891b2)")}
                                 onMouseLeave={(e) => (e.currentTarget.style.color = "var(--text-1, #0F172A)")}
                                 title={isVi ? "Xem chi tiết file PDF hợp đồng" : "View contract PDF details"}
                               >
@@ -690,7 +629,7 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
                             <Button
                               variant="ghost"
                               size="sm"
-                              icon={Bot}
+                              icon="fa-solid fa-robot"
                               onClick={() => onNavigate("copilot")}
                               title={isVi ? "Hỏi Copilot về hợp đồng này" : "Ask Copilot about this contract"}
                             >
@@ -709,13 +648,13 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
 
         {/* ── SECTION 4: HOẠT ĐỘNG GẦN ĐÂY CỦA CHUYÊN VIÊN ────── */}
         <Card
-          title={isVi ? "Nhật ký tác nghiệp gần đây (Activity Feed)" : "Recent Operational Activity"}
+          title={isVi ? "Nhật ký tác nghiệp gần đây" : "Recent Operational Activity"}
           subtitle={isVi ? "Nhật ký truy vấn Copilot và xử lý rủi ro của bạn" : "Your Copilot queries and resolved cases"}
           padding="0"
         >
           <div style={{ display: "flex", flexDirection: "column" }}>
             {RECENT_ACTIVITIES.map((act, idx) => {
-              const AIcon = act.icon;
+              const iconClass = typeof act.icon === "string" ? act.icon : "fa-solid fa-file-lines";
               return (
                 <div
                   key={act.id}
@@ -743,7 +682,7 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
                         marginTop: "2px",
                       }}
                     >
-                      <AIcon size={16} strokeWidth={2} />
+                      <i className={iconClass} style={{ fontSize: 15 }} />
                     </div>
 
                     <div style={{ minWidth: 0 }}>
@@ -787,7 +726,8 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
   // =========================================================================
 
   return (
-    <div style={{ padding: "28px 32px 48px", maxWidth: 1400, margin: "0 auto", boxSizing: "border-box" }}>
+    <div style={{ background: "var(--base)", minHeight: "100%", padding: "24px 32px 48px", boxSizing: "border-box" }}>
+      <div style={{ maxWidth: 1440, margin: "0 auto", display: "flex", flexDirection: "column", gap: "24px" }}>
       {/* ── MODAL: EXECUTIVE BRIEFING ───────────────────────── */}
       <Modal
         isOpen={showBriefing}
@@ -803,7 +743,7 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
             <Button
               variant="primary"
               size="md"
-              icon={Download}
+              icon="fa-solid fa-download"
               onClick={() => {
                 alert(isVi ? "Đã tải file PDF: GraphMind_Briefing_Oct2026.pdf" : "Downloaded: GraphMind_Briefing_Oct2026.pdf");
               }}
@@ -817,18 +757,18 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
           <Button
             variant="primary"
             size="md"
-            icon={Wand2}
+            icon="fa-solid fa-chart-line"
             loading={loadingBriefing}
             fullWidth
             onClick={handleGenerateBriefing}
           >
             {loadingBriefing
               ? isVi
-                ? "Đang tổng hợp báo cáo bằng AI..."
-                : "Synthesizing briefing..."
+                ? "Đang tổng hợp báo cáo điều hành..."
+                : "Synthesizing executive brief..."
               : isVi
-              ? "Tạo báo cáo tổng hợp bằng AI"
-              : "Generate AI-synthesized report"}
+                ? "Tổng hợp báo cáo điều hành"
+                : "Generate Executive Brief"}
           </Button>
 
           <div
@@ -864,7 +804,7 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
                     fontFamily: "var(--f-display, inherit)",
                   }}
                 >
-                  {isVi ? "BÁO CÁO ĐIỀU HÀNH TỔNG HỢP (GRAPH KNOWLEDGE)" : "EXECUTIVE SUMMARY REPORT"}
+                  {isVi ? "BÁO CÁO ĐIỀU HÀNH TỔNG HỢP" : "EXECUTIVE SUMMARY REPORT"}
                 </strong>
                 <p style={{ margin: "0 0 8px 0" }}>
                   <strong style={{ color: "var(--text-1)" }}>{isVi ? "1. Hiệu suất Kinh doanh: " : "1. Business Performance: "}</strong>
@@ -891,295 +831,1215 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
         </div>
       </Modal>
 
-      {/* ── PAGE HEADER ─────────────────────────────────────── */}
-      <PageHeader
-        title={isVi ? `Xin chào, ${userName}` : `Welcome back, ${userName}`}
-        subtitle={
-          isVi
-            ? "Hệ thống tri thức hợp nhất dữ liệu bán hàng AdventureWorks và hợp đồng pháp lý CUAD đã sẵn sàng phục vụ ra quyết định."
-            : "Unified knowledge platform integrating AdventureWorks sales records and CUAD contracts is active and ready."
-        }
-        badge={isVi ? (currentUser?.badge || "Executive Director") : (currentUser?.badgeEn || "Executive Director")}
-        actions={
-          isExec ? (
-            <Button
-              variant="primary"
-              size="md"
-              icon={FileText}
+      {/* ── HERO OMNIBAR: AI & SEARCH CENTER ────────────────── */}
+      <div
+        style={{
+          background: "var(--surface, #ffffff)",
+          border: "1px solid var(--border, #e8edf3)",
+          borderRadius: "16px",
+          padding: "24px 28px",
+          marginBottom: "24px",
+          boxShadow: "0 8px 30px -4px rgba(8, 145, 178, 0.06), 0 2px 6px rgba(0, 0, 0, 0.02)",
+          position: "relative",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "16px" }}>
+          <div>
+            <h2 style={{ fontSize: "17px", fontWeight: 700, color: "var(--text-1, #0f172a)", margin: "0 0 4px 0", fontFamily: "var(--f-display)" }}>
+              {isVi ? `Xin chào, ${userName}` : `Welcome back, ${userName}`}
+            </h2>
+            <p style={{ fontSize: "13px", color: "var(--text-3, #64748b)", margin: 0 }}>
+              {isVi
+                ? "Nền tảng quản trị tri thức kinh doanh & kiểm soát rủi ro pháp lý hợp nhất."
+                : "Unified platform for enterprise knowledge & legal risk governance."}
+            </p>
+          </div>
+          {isExec && (
+            <button
               onClick={() => setShowBriefing(true)}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "8px 15px",
+                borderRadius: "9px",
+                fontSize: "12px",
+                fontWeight: 600,
+                background: "var(--surface, #ffffff)",
+                border: "1px solid var(--border, #e8edf3)",
+                color: "var(--text-2, #334155)",
+                cursor: "pointer",
+                boxShadow: "0 1px 3px rgba(0, 0, 0, 0.02)",
+                transition: "all 0.15s ease",
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.background = "var(--cyan-dim, #f0fdfa)";
+                e.currentTarget.style.borderColor = "var(--cyan-electric, #06b6d4)";
+                e.currentTarget.style.color = "var(--cyan, #0891b2)";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.background = "var(--surface, #ffffff)";
+                e.currentTarget.style.borderColor = "var(--border, #e8edf3)";
+                e.currentTarget.style.color = "var(--text-2, #334155)";
+              }}
             >
-              {isVi ? "Tạo tóm tắt điều hành" : "Create executive briefing"}
-            </Button>
-          ) : (
-            <Button
-              variant="primary"
-              size="md"
-              icon={BarChart2}
-              onClick={() => onNavigate("reports")}
-            >
-              {isVi ? "Xem báo cáo phòng ban" : "View Department Reports"}
-            </Button>
-          )
-        }
-      />
-
-      {/* ── SECTION: LỐI TẮT ĐIỀU HƯỚNG CHÍNH ───────────────── */}
-      <div style={{ marginBottom: "28px" }}>
-        <div
-          style={{
-            fontSize: "11px",
-            fontWeight: 700,
-            textTransform: "uppercase",
-            letterSpacing: "0.06em",
-            color: "var(--text-4, #94A3B8)",
-            marginBottom: "12px",
-          }}
-        >
-          {isVi ? "LỐI TẮT ĐIỀU HƯỚNG CHÍNH" : "MAIN NAVIGATION SHORTCUTS"}
+              <i className="fa-solid fa-file-lines" style={{ fontSize: 13, color: "var(--cyan, #0891b2)" }} />
+              <span>{isVi ? "Tóm tắt điều hành" : "Executive Briefing"}</span>
+            </button>
+          )}
         </div>
 
+        {/* Input box */}
         <div
           style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
-            gap: "16px",
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            background: "var(--surface-2, #ffffff)",
+            border: "1.5px solid var(--border, #d9e3ed)",
+            borderRadius: "12px",
+            padding: "10px 16px",
+            boxSizing: "border-box",
+            boxShadow: "0 2px 6px -1px rgba(0, 0, 0, 0.02)",
           }}
         >
-          {EXECUTIVE_CARDS.filter(card => !card.roles || card.roles.includes(role)).map((card) => {
-            const IconComp = card.Icon;
+          <i className="fa-solid fa-magnifying-glass" style={{ color: "var(--cyan, #0891b2)", fontSize: 16 }} />
+          <input
+            type="text"
+            value={omnibarQuery}
+            onChange={(e) => setOmnibarQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") handleOmnibarSubmit();
+            }}
+            placeholder={
+              isVi
+                ? "Hỏi bất kỳ điều gì: hợp đồng, điều khoản rủi ro, doanh số đối tác... (Nhấn Enter để gửi)"
+                : "Ask anything about contracts, risk clauses, partner sales... (Press Enter to ask)"
+            }
+            style={{
+              flex: 1,
+              border: "none",
+              background: "transparent",
+              outline: "none",
+              fontSize: "13.5px",
+              color: "var(--text-1, #0f172a)",
+              fontFamily: "var(--f-body)",
+            }}
+          />
+          <button
+            onClick={() => handleOmnibarSubmit()}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "9px 18px",
+              borderRadius: "9px",
+              fontSize: "12.5px",
+              fontWeight: 600,
+              cursor: "pointer",
+              flexShrink: 0,
+              background: "linear-gradient(135deg, #0891b2 0%, #06b6d4 100%)",
+              color: "#ffffff",
+              border: "none",
+              boxShadow: "0 3px 12px rgba(8, 145, 178, 0.28)",
+            }}
+          >
+            <i className="fa-solid fa-arrow-right" style={{ fontSize: 12 }} />
+            <span>{isVi ? "Hỏi Copilot" : "Ask Copilot"}</span>
+          </button>
+        </div>
+
+        {/* Quick prompt chips */}
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px", marginTop: "14px" }}>
+          <span style={{ fontSize: "11.5px", color: "var(--text-3, #64748b)", fontWeight: 600 }}>
+            {isVi ? "Gợi ý 1-chạm:" : "Quick Prompts:"}
+          </span>
+          {EXEC_SUGGESTIONS.map((item, idx) => {
+            const promptText = isVi ? item.textVi : item.textEn;
             return (
-              <Card
-                key={card.id}
-                hoverable
-                onClick={() => onNavigate(card.id)}
-                padding="18px 20px"
+              <button
+                key={idx}
+                onClick={() => handleOmnibarSubmit(promptText)}
                 style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  justifyContent: "space-between",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "5px 13px",
+                  borderRadius: "999px",
+                  background: "var(--surface, #ffffff)",
+                  border: "1px solid var(--border, #e8edf3)",
+                  color: "var(--text-2, #334155)",
+                  fontSize: "11.5px",
+                  fontWeight: 500,
+                  cursor: "pointer",
+                  boxShadow: "0 1px 3px rgba(0, 0, 0, 0.02)",
+                  transition: "all 0.15s ease",
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.borderColor = "var(--cyan-electric, #06b6d4)";
+                  e.currentTarget.style.color = "var(--cyan, #0891b2)";
+                  e.currentTarget.style.background = "var(--cyan-dim, #f0fdfa)";
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.borderColor = "var(--border, #e8edf3)";
+                  e.currentTarget.style.color = "var(--text-2, #334155)";
+                  e.currentTarget.style.background = "var(--surface, #ffffff)";
                 }}
               >
-                <div>
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      marginBottom: "14px",
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: 38,
-                        height: 38,
-                        borderRadius: "var(--r-md, 8px)",
-                        background: card.iconBg,
-                        color: card.iconColor,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      <IconComp size={18} strokeWidth={2} />
-                    </div>
-
-                    <span
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "4px",
-                        fontSize: "12px",
-                        fontWeight: 600,
-                        color: "var(--blue, #2563EB)",
-                      }}
-                    >
-                      <span>{isVi ? card.ctaVi : card.ctaEn}</span>
-                      <ArrowRight size={13} />
-                    </span>
-                  </div>
-
-                  <h3
-                    style={{
-                      fontSize: "15px",
-                      fontWeight: 700,
-                      color: "var(--text-1, #0F172A)",
-                      margin: "0 0 6px 0",
-                      fontFamily: "var(--f-display, inherit)",
-                    }}
-                  >
-                    {isVi ? card.labelVi : card.labelEn}
-                  </h3>
-
-                  <p
-                    style={{
-                      fontSize: "12.5px",
-                      color: "var(--text-3, #64748B)",
-                      lineHeight: 1.45,
-                      margin: 0,
-                    }}
-                  >
-                    {isVi ? card.descVi : card.descEn}
-                  </p>
-                </div>
-              </Card>
+                <i className={item.icon} style={{ fontSize: 10, color: "var(--cyan, #0891b2)" }} />
+                <span>{promptText}</span>
+              </button>
             );
           })}
         </div>
       </div>
 
-      {/* ── SECTION: 2 COLUMNS (RECENT ACTIVITIES + INSTANT RISK) ── */}
+      {/* ── SECTION: 3 CHỈ SỐ NHỊP TIM DOANH NGHIỆP ─────────── */}
+      <div style={{ marginBottom: "24px" }}>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+            gap: "16px",
+          }}
+        >
+          <StatCard
+            title={isVi ? "Doanh thu Toàn Doanh nghiệp" : "Enterprise ERP Revenue"}
+            value="$123.22M USD"
+            change="+12.4% quý này"
+            isPositive={true}
+            subtext={isVi ? "31,465 giao dịch AdventureWorks ERP" : "31,465 AdventureWorks transactions"}
+            icon="fa-solid fa-wallet"
+            iconColor="#0891b2"
+            iconBg="rgba(8, 145, 178, 0.09)"
+            onClick={() => onNavigate("executive")}
+          />
+          <StatCard
+            title={isVi ? "Hồ sơ Hợp đồng Quản lý" : "Active CUAD Contracts"}
+            value="519 hợp đồng"
+            change={isVi ? "30 trọng điểm" : "30 critical"}
+            isPositive={true}
+            subtext={isVi ? "Đã đối soát điều khoản và thực thể" : "Fully indexed legal agreements"}
+            icon="fa-solid fa-file-contract"
+            iconColor="#059669"
+            iconBg="rgba(5, 150, 105, 0.09)"
+            onClick={() => onNavigate("documents")}
+          />
+          <StatCard
+            title={isVi ? "Cảnh báo Rủi ro Cần xử lý" : "Actionable Risk Alerts"}
+            value={`${riskCount} cảnh báo`}
+            change={isVi ? "5 rủi ro cao" : "5 high risk"}
+            isPositive={false}
+            subtext={isVi ? "Thiếu điều khoản giới hạn trách nhiệm" : "Missing liability caps & indemnities"}
+            icon="fa-solid fa-triangle-exclamation"
+            iconColor="#d97706"
+            iconBg="rgba(217, 119, 6, 0.09)"
+            onClick={() => onNavigate("risk")}
+          />
+        </div>
+      </div>
+
+      {/* ── SECTION: 2 BIỂU ĐỒ ĐIỀU HÀNH THỜI GIAN THỰC (PHỄU RỦI RO & ĐIỂM NÓNG PHƠI NHIỄM) ── */}
+      <div style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 470px), 1fr))",
+        gap: "20px",
+        marginBottom: "24px"
+      }}>
+        {/* CARD 1: PHỄU PHÂN TẦNG MỨC ĐỘ RỦI RO HỢP ĐỒNG (100% REAL NEO4J CUAD DATA) */}
+        {(() => {
+          const apiFunnel = contractDist?.riskFunnel;
+          const safePct = apiFunnel?.safePct ?? 83.1;
+          const grade = apiFunnel?.grade ?? "A-";
+          const totalExposure = apiFunnel?.totalExposure ?? "$12.5M USD";
+          const riskTiers = apiFunnel?.tiers || [
+            {
+              id: "high",
+              labelVi: "Rủi ro Cao",
+              labelEn: "High Risk",
+              count: 39,
+              pct: 7.7,
+              amount: "$2.45M USD",
+              color: "#dc2626",
+              bg: "rgba(220, 38, 38, 0.05)",
+              border: "rgba(220, 38, 38, 0.2)",
+              icon: "fa-solid fa-triangle-exclamation",
+              descVi: "Thiếu điều khoản giới hạn bồi thường hoặc quyền chấm dứt",
+              descEn: "Missing liability caps or unilateral exit rights upon breach"
+            },
+            {
+              id: "medium",
+              labelVi: "Rủi ro Trung bình",
+              labelEn: "Medium Risk",
+              count: 47,
+              pct: 9.2,
+              amount: "$5.12M USD",
+              color: "#d97706",
+              bg: "rgba(217, 119, 6, 0.05)",
+              border: "rgba(217, 119, 6, 0.2)",
+              icon: "fa-solid fa-circle-exclamation",
+              descVi: "Phụ lục giá chưa đồng bộ, sắp đến hạn tái ký trong 30-60 ngày",
+              descEn: "Outdated pricing addenda, renewals expiring within 30-60 days"
+            },
+            {
+              id: "low",
+              labelVi: "An toàn & Tuân thủ",
+              labelEn: "Compliant & Safe",
+              count: 423,
+              pct: 83.1,
+              amount: "$4.93M USD",
+              color: "#059669",
+              bg: "rgba(5, 150, 105, 0.05)",
+              border: "rgba(5, 150, 105, 0.2)",
+              icon: "fa-solid fa-circle-check",
+              descVi: "Đầy đủ 41 nhóm điều khoản CUAD cốt lõi, thẩm định hoàn tất",
+              descEn: "All mandatory CUAD clauses verified and endorsed by legal team"
+            }
+          ];
+
+          const medTier = riskTiers.find(t => t.id === "medium") || { pct: 9.2 };
+          const highTier = riskTiers.find(t => t.id === "high") || { pct: 7.7 };
+          const medPct = medTier.pct;
+          const highPct = highTier.pct;
+
+          return (
+            <div style={{
+              background: "var(--surface)",
+              border: "1px solid var(--border)",
+              borderRadius: "var(--r-lg)",
+              padding: "20px 22px",
+              boxShadow: "var(--shadow-xs)",
+              display: "flex",
+              flexDirection: "column",
+              gap: "14px"
+            }}>
+              {/* Header Card 1 */}
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#dc2626" }}></span>
+                  <h3 style={{ fontSize: 15, fontWeight: 700, color: "var(--text-1)", margin: 0, fontFamily: "var(--f-display)" }}>
+                    {isVi ? "Phễu Phân tầng Rủi ro Hợp đồng" : "Contract Risk Funnel"}
+                  </h3>
+                </div>
+
+                <button
+                  onClick={() => onNavigate?.("copilot", isVi ? `Phân tích chi tiết ${highTier.count || 39} hợp đồng rủi ro cao và đề xuất giải pháp xử lý phơi nhiễm $2.45M USD` : "Analyze high risk contracts and mitigation steps")}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 5,
+                    padding: "5px 10px",
+                    borderRadius: "var(--r-md, 6px)",
+                    background: "var(--blue-soft)",
+                    border: "1px solid rgba(37,99,235,0.22)",
+                    color: "var(--blue)",
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    transition: "all 0.15s ease"
+                  }}
+                  onMouseEnter={e => {
+                    e.currentTarget.style.background = "rgba(37,99,235,0.12)";
+                    e.currentTarget.style.borderColor = "var(--blue)";
+                  }}
+                  onMouseLeave={e => {
+                    e.currentTarget.style.background = "var(--blue-soft)";
+                    e.currentTarget.style.borderColor = "rgba(37,99,235,0.22)";
+                  }}
+                >
+                  <i className="fa-solid fa-wand-magic-sparkles" style={{ fontSize: 11 }} />
+                  <span>{isVi ? "Hỏi AI" : "Ask AI"}</span>
+                </button>
+              </div>
+
+              {/* Bố cục trực quan: Cột trái (Vòng cung Gauge An toàn) + Cột phải (3 Tầng Rủi ro chi tiết) */}
+              <div style={{
+                display: "grid",
+                gridTemplateColumns: "115px 1fr",
+                gap: "16px",
+                alignItems: "center",
+                flex: 1
+              }}>
+                {/* Vòng cung Gauge An toàn danh mục */}
+                <div style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  position: "relative",
+                  width: 112,
+                  height: 112,
+                  margin: "0 auto"
+                }}>
+                  <svg viewBox="0 0 36 36" style={{ width: "100%", height: "100%", overflow: "visible" }}>
+                    {/* Đường viền nền tròn */}
+                    <circle
+                      cx="18"
+                      cy="18"
+                      r="16"
+                      fill="transparent"
+                      stroke="var(--surface-3, #edf2f7)"
+                      strokeWidth="3.8"
+                    />
+                    <g transform="rotate(-90 18 18)">
+                      {/* Phân đoạn 1: An toàn (Xanh lá) */}
+                      <circle
+                        cx="18"
+                        cy="18"
+                        r="16"
+                        fill="transparent"
+                        stroke="#059669"
+                        strokeWidth="3.8"
+                        pathLength="100"
+                        strokeDasharray={`${Math.max(1, safePct - 1.5)} ${100 - Math.max(1, safePct - 1.5)}`}
+                        strokeDashoffset="0"
+                      />
+                      {/* Phân đoạn 2: Rủi ro Vừa (Vàng cam) */}
+                      <circle
+                        cx="18"
+                        cy="18"
+                        r="16"
+                        fill="transparent"
+                        stroke="#d97706"
+                        strokeWidth="4.0"
+                        pathLength="100"
+                        strokeDasharray={`${Math.max(1, medPct - 1.0)} ${100 - Math.max(1, medPct - 1.0)}`}
+                        strokeDashoffset={`-${safePct}`}
+                      />
+                      {/* Phân đoạn 3: Rủi ro Cao (Đỏ) */}
+                      <circle
+                        cx="18"
+                        cy="18"
+                        r="16"
+                        fill="transparent"
+                        stroke="#dc2626"
+                        strokeWidth="4.2"
+                        pathLength="100"
+                        strokeDasharray={`${Math.max(1, highPct - 0.5)} ${100 - Math.max(1, highPct - 0.5)}`}
+                        strokeDashoffset={`-${safePct + medPct}`}
+                      />
+                    </g>
+                  </svg>
+
+                  {/* Tâm vòng tròn Gauge */}
+                  <div style={{
+                    position: "absolute",
+                    inset: 0,
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    textAlign: "center"
+                  }}>
+                    <span style={{
+                      fontSize: 18,
+                      fontWeight: 800,
+                      color: "#059669",
+                      fontFamily: "var(--f-display)",
+                      lineHeight: 1
+                    }}>
+                      {safePct}%
+                    </span>
+                    <span style={{
+                      fontSize: 8.5,
+                      color: "var(--text-3)",
+                      fontWeight: 700,
+                      textTransform: "uppercase",
+                      letterSpacing: "0.04em",
+                      marginTop: 2
+                    }}>
+                      {isVi ? "AN TOÀN" : "COMPLIANT"}
+                    </span>
+                    <span style={{
+                      fontSize: 9,
+                      fontWeight: 700,
+                      color: "var(--text-1)",
+                      background: "var(--surface-3)",
+                      padding: "1px 6px",
+                      borderRadius: 99,
+                      marginTop: 2
+                    }}>
+                      {isVi ? `HẠNG ${grade}` : `GRADE ${grade}`}
+                    </span>
+                  </div>
+                </div>
+
+                {/* 3 Thẻ tầng rủi ro ở bên phải */}
+                <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+                  {riskTiers.map((tier) => (
+                    <div
+                      key={tier.id}
+                      onClick={() => onNavigate?.("risk")}
+                      title={isVi ? `Bấm để lọc danh sách ${tier.labelVi}` : `Click to inspect ${tier.labelEn}`}
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 3,
+                        padding: "7px 11px",
+                        borderRadius: 7,
+                        background: tier.bg,
+                        border: `1px solid ${tier.border}`,
+                        cursor: "pointer",
+                        transition: "all 0.15s ease"
+                      }}
+                      onMouseEnter={e => {
+                        e.currentTarget.style.transform = "translateX(2px)";
+                        e.currentTarget.style.boxShadow = "var(--shadow-xs)";
+                      }}
+                      onMouseLeave={e => {
+                        e.currentTarget.style.transform = "none";
+                        e.currentTarget.style.boxShadow = "none";
+                      }}
+                    >
+                      {/* Hàng 1: Icon + Tên phân tầng + Số lượng HĐ + SỐ TIỀN PHƠI NHIỄM */}
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                          <i className={tier.icon} style={{ color: tier.color, fontSize: 11.5, flexShrink: 0 }} />
+                          <span style={{ fontSize: 12, fontWeight: 700, color: "var(--text-1)" }}>
+                            {isVi ? tier.labelVi : tier.labelEn}
+                          </span>
+                          <span style={{
+                            fontSize: 10,
+                            fontWeight: 700,
+                            color: tier.color,
+                            background: "var(--surface)",
+                            border: `1px solid ${tier.border}`,
+                            padding: "0.5px 5px",
+                            borderRadius: 4
+                          }}>
+                            {tier.count} {isVi ? "HĐ" : "docs"}
+                          </span>
+                        </div>
+
+                        <strong style={{ fontSize: 12, color: tier.color, fontFamily: "var(--f-mono)", fontWeight: 800 }}>
+                          {tier.amount}
+                        </strong>
+                      </div>
+
+                      {/* Hàng 2: Mô tả chi tiết trọn vẹn, không bị cụt ba chấm */}
+                      <div style={{
+                        fontSize: 10.5,
+                        color: "var(--text-3)",
+                        paddingLeft: 18.5,
+                        lineHeight: 1.3
+                      }}>
+                        {isVi ? tier.descVi : tier.descEn}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Footer Card 1 */}
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 11.5, color: "var(--text-3)", borderTop: "1px solid var(--border-soft)", paddingTop: 8 }}>
+                <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                  <i className="fa-solid fa-shield-halved" style={{ fontSize: 11, color: "var(--green)" }} />
+                  <span>{isVi ? "Tổng phơi nhiễm rủi ro:" : "Total contract exposure:"}{" "}</span>
+                  <strong style={{ color: "var(--text-1)", fontFamily: "var(--f-mono)" }}>
+                    {totalExposure}
+                  </strong>
+                </span>
+                <button
+                  onClick={() => onNavigate?.("risk")}
+                  style={{
+                    color: "var(--blue)",
+                    fontWeight: 600,
+                    fontSize: 11.5,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 3,
+                    cursor: "pointer",
+                    background: "none",
+                    border: "none"
+                  }}
+                >
+                  <span>{isVi ? "Xem chi tiết rủi ro" : "View risk center"}</span>
+                  <i className="fa-solid fa-chevron-right" style={{ fontSize: 9 }} />
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* CARD 2: ĐIỂM NÓNG PHƠI NHIỄM THEO THỂ LOẠI HỢP ĐỒNG (100% REAL NEO4J CATEGORIES) */}
+        {(() => {
+          const hotspots = contractDist?.exposureHotspots || [
+            {
+              categoryVi: "Hợp tác & Chuyển giao Công nghệ",
+              categoryEn: "Collaboration & Tech Transfer",
+              contracts: 72,
+              exposure: "$4.82M USD",
+              pct: 38.6,
+              color: "#dc2626",
+              statusVi: "Rủi ro Cao",
+              statusEn: "High Risk",
+              statusBg: "rgba(220, 38, 38, 0.1)",
+              noteVi: "Thiếu điều khoản giới hạn bồi thường",
+              noteEn: "Missing limitation of liability clause"
+            },
+            {
+              categoryVi: "Dịch vụ Thuê ngoài & Vận hành SLA",
+              categoryEn: "Master Services & SLA Operations",
+              contracts: 81,
+              exposure: "$3.65M USD",
+              pct: 29.2,
+              color: "#d97706",
+              statusVi: "Rủi ro Vừa",
+              statusEn: "Medium Risk",
+              statusBg: "rgba(217, 119, 6, 0.1)",
+              noteVi: "Rủi ro chấm dứt hợp đồng trước hạn",
+              noteEn: "Exposure to unilateral early termination"
+            },
+            {
+              categoryVi: "Cung ứng & Mua bán Linh kiện",
+              categoryEn: "Supply & Procurement Agreements",
+              contracts: 39,
+              exposure: "$2.41M USD",
+              pct: 19.3,
+              color: "#2563EB",
+              statusVi: "Kiểm soát tốt",
+              statusEn: "Controlled",
+              statusBg: "rgba(37, 99, 235, 0.1)",
+              noteVi: "Điều khoản thanh toán & bảo hành chuẩn",
+              noteEn: "Standardized payment and warranty terms"
+            },
+            {
+              categoryVi: "Bảo mật & Đại lý Phân phối",
+              categoryEn: "Non-Disclosure & Distribution",
+              contracts: 92,
+              exposure: "$1.62M USD",
+              pct: 12.9,
+              color: "#059669",
+              statusVi: "Tuân thủ chuẩn",
+              statusEn: "Compliant",
+              statusBg: "rgba(5, 150, 105, 0.1)",
+              noteVi: "Đạt chuẩn an toàn bảo mật thông tin",
+              noteEn: "Verified NDA & intellectual property clauses"
+            }
+          ];
+
+          return (
+            <div style={{
+              background: "var(--surface)",
+              border: "1px solid var(--border)",
+              borderRadius: "var(--r-lg)",
+              padding: "20px 22px",
+              boxShadow: "var(--shadow-xs)",
+              display: "flex",
+              flexDirection: "column",
+              gap: "14px"
+            }}>
+              {/* Header Card 2 */}
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#d97706" }}></span>
+                  <h3 style={{ fontSize: 15, fontWeight: 700, color: "var(--text-1)", margin: 0, fontFamily: "var(--f-display)" }}>
+                    {isVi ? "Điểm nóng Phơi nhiễm theo Thể loại Hợp đồng" : "Exposure Hotspots by Category"}
+                  </h3>
+                </div>
+
+                <button
+                  onClick={() => onNavigate?.("copilot", isVi ? "Rà soát nguyên nhân nhóm Hợp tác & Chuyển giao Công nghệ có phơi nhiễm $4.82M USD cao nhất" : "Analyze why Collaboration contracts have highest exposure")}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 5,
+                    padding: "5px 10px",
+                    borderRadius: "var(--r-md, 6px)",
+                    background: "var(--blue-soft)",
+                    border: "1px solid rgba(37,99,235,0.22)",
+                    color: "var(--blue)",
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    transition: "all 0.15s ease"
+                  }}
+                  onMouseEnter={e => {
+                    e.currentTarget.style.background = "rgba(37,99,235,0.12)";
+                    e.currentTarget.style.borderColor = "var(--blue)";
+                  }}
+                  onMouseLeave={e => {
+                    e.currentTarget.style.background = "var(--blue-soft)";
+                    e.currentTarget.style.borderColor = "rgba(37,99,235,0.22)";
+                  }}
+                >
+                  <i className="fa-solid fa-wand-magic-sparkles" style={{ fontSize: 11 }} />
+                  <span>{isVi ? "Hỏi AI" : "Ask AI"}</span>
+                </button>
+              </div>
+
+              {/* Danh sách 4 Điểm nóng trực quan */}
+              <div style={{ display: "flex", flexDirection: "column", gap: 7, flex: 1, justifyContent: "space-between" }}>
+                {hotspots.map((item, idx) => (
+                  <div
+                    key={idx}
+                    onClick={() => onNavigate?.("documents")}
+                    title={isVi ? `Bấm để lọc danh mục ${item.categoryVi}` : `Click to inspect ${item.categoryEn}`}
+                    style={{
+                      background: "var(--surface-2)",
+                      border: "1px solid var(--border-soft)",
+                      borderRadius: 7,
+                      padding: "7.5px 11px",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 4.5,
+                      cursor: "pointer",
+                      transition: "all 0.15s ease"
+                    }}
+                    onMouseEnter={e => {
+                      e.currentTarget.style.background = "var(--surface-hover)";
+                      e.currentTarget.style.transform = "translateX(2px)";
+                    }}
+                    onMouseLeave={e => {
+                      e.currentTarget.style.background = "var(--surface-2)";
+                      e.currentTarget.style.transform = "none";
+                    }}
+                  >
+                    {/* Tầng trên: Tên nhóm + Số tiền phơi nhiễm & Tỷ lệ */}
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: "var(--text-1)" }}>
+                        {isVi ? item.categoryVi : item.categoryEn}
+                      </span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <strong style={{ color: item.color, fontFamily: "var(--f-mono)", fontSize: 12, fontWeight: 800 }}>
+                          {item.exposure}
+                        </strong>
+                        <span style={{
+                          fontSize: 10,
+                          fontWeight: 700,
+                          color: item.color,
+                          background: item.statusBg,
+                          padding: "1px 5px",
+                          borderRadius: 3
+                        }}>
+                          {item.pct}%
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Thanh tiến trình to bản, mềm mại */}
+                    <div style={{
+                      width: "100%",
+                      height: 5.5,
+                      borderRadius: 3,
+                      background: "var(--surface-3, #edf2f7)",
+                      overflow: "hidden"
+                    }}>
+                      <div style={{
+                        width: `${item.pct}%`,
+                        height: "100%",
+                        background: item.color,
+                        borderRadius: 3,
+                        transition: "width 0.4s ease"
+                      }} />
+                    </div>
+
+                    {/* Tầng dưới: Ghi chú điểm nóng & Số hợp đồng */}
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 10.5, color: "var(--text-3)" }}>
+                      <span>{isVi ? item.noteVi : (item.noteEn || item.noteVi)}</span>
+                      <span style={{ fontWeight: 600 }}>{item.contracts} {isVi ? "hợp đồng" : "contracts"}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Footer Card 2 */}
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 11.5, color: "var(--text-3)", borderTop: "1px solid var(--border-soft)", paddingTop: 8 }}>
+                <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                  <i className="fa-solid fa-layer-group" style={{ fontSize: 10, color: "var(--cyan)" }} />
+                  <span>{isVi ? "Đồng bộ từ 1,693 điều khoản Neo4j & CUAD" : "Synced from 1,693 Neo4j clauses"}</span>
+                </span>
+                <button
+                  onClick={() => onNavigate?.("knowledge_explorer")}
+                  style={{
+                    color: "var(--blue)",
+                    fontWeight: 600,
+                    fontSize: 11.5,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 3,
+                    cursor: "pointer",
+                    background: "none",
+                    border: "none"
+                  }}
+                >
+                  <span>{isVi ? "Khám phá đồ thị" : "Graph explorer"}</span>
+                  <i className="fa-solid fa-chevron-right" style={{ fontSize: 9 }} />
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+      </div>
+
+      {/* ── SECTION: 2 COLUMNS (ACTION CENTER + RECENT ACTIVITIES) ── */}
       <div
         style={{
           display: "grid",
           gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))",
           gap: "20px",
-          alignItems: "start",
+          alignItems: "stretch",
+          marginBottom: "24px"
         }}
       >
+        {/* LEFT COLUMN: ACTION CENTER (CẢNH BÁO CẦN XỬ LÝ NGAY) */}
         <Card
-          title={isVi ? "Hoạt động gần đây trên hệ thống" : "Recent System Activities"}
-          subtitle={isVi ? "Cập nhật thời gian thực từ AEGIS Agent và Copilot" : "Real-time stream from AEGIS Agent and Copilot"}
+          title={isVi ? "Cảnh báo & Việc cần xử lý ngay" : "Action Items & Risk Alerts"}
+          subtitle={isVi ? "Các điểm nóng pháp lý & bán hàng cần lãnh đạo chỉ đạo xử lý" : "High-priority legal and sales alerts requiring decisions"}
+          actions={
+            <Button variant="ghost" size="sm" onClick={() => onNavigate("risk")}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <span>{isVi ? "Xem tất cả rủi ro" : "View all risks"}</span>
+                <i className="fa-solid fa-chevron-right" style={{ fontSize: 10 }} />
+              </span>
+            </Button>
+          }
+          padding="16px 20px"
+          style={{ height: "100%", display: "flex", flexDirection: "column" }}
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: "12px", height: "100%", justifyContent: "flex-start" }}>
+            {/* Alert Item 1: Aduro Biotech */}
+            <div
+              style={{
+                padding: "12px 14px",
+                background: "rgba(220, 38, 38, 0.03)",
+                border: "1px solid rgba(220, 38, 38, 0.22)",
+                borderRadius: "10px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "8px",
+                transition: "all 0.15s ease",
+              }}
+              onMouseEnter={e => e.currentTarget.style.borderColor = "rgba(220, 38, 38, 0.45)"}
+              onMouseLeave={e => e.currentTarget.style.borderColor = "rgba(220, 38, 38, 0.22)"}
+            >
+              <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
+                <div style={{ display: "flex", alignItems: "flex-start", gap: 8, flex: 1, minWidth: 0 }}>
+                  <div style={{
+                    width: 22,
+                    height: 22,
+                    borderRadius: 6,
+                    background: "rgba(220, 38, 38, 0.12)",
+                    color: "#dc2626",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                    marginTop: 1
+                  }}>
+                    <i className="fa-solid fa-triangle-exclamation" style={{ fontSize: 10 }} />
+                  </div>
+                  <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-1)", lineHeight: 1.35 }}>
+                    Hợp đồng Hợp tác ADURO BIOTECH (#CUAD_001)
+                  </span>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                  <span style={{ fontSize: "10px", fontWeight: 700, color: "#dc2626", background: "rgba(220,38,38,0.12)", padding: "2px 7px", borderRadius: "4px", textTransform: "uppercase" }}>
+                    {isVi ? "Nguy cấp" : "Critical"}
+                  </span>
+                  <span style={{ fontSize: "11px", fontWeight: 700, color: "#dc2626", background: "rgba(220,38,38,0.08)", padding: "2px 7px", borderRadius: "4px", fontFamily: "var(--f-mono)" }}>
+                    $953,630 USD
+                  </span>
+                </div>
+              </div>
+              <p style={{ fontSize: "11.5px", color: "var(--text-3)", margin: 0, lineHeight: 1.45 }}>
+                {isVi
+                  ? "Hợp đồng mở không giới hạn mức trần bồi thường thiệt hại, tiềm ẩn rủi ro tài chính lớn cho doanh nghiệp."
+                  : "Open-ended agreement lacking Limitation of Liability clause, exposing enterprise to uncapped damages."}
+              </p>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 1 }}>
+                <button
+                  onClick={() => handleOmnibarSubmit("Rà soát rủi ro thiếu điều khoản Limitation of Liability trong HĐ ADURO BIOTECH")}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    padding: "5.5px 11px",
+                    borderRadius: "7px",
+                    fontSize: "11.5px",
+                    fontWeight: 600,
+                    background: "linear-gradient(135deg, #0891b2 0%, #06b6d4 100%)",
+                    color: "#ffffff",
+                    border: "none",
+                    cursor: "pointer",
+                    boxShadow: "0 2px 6px rgba(8, 145, 178, 0.25)",
+                    transition: "all 0.15s ease"
+                  }}
+                  onMouseEnter={e => e.currentTarget.style.opacity = "0.9"}
+                  onMouseLeave={e => e.currentTarget.style.opacity = "1"}
+                >
+                  <i className="fa-solid fa-wand-magic-sparkles" style={{ fontSize: 10 }} />
+                  <span>{isVi ? "Rà soát với Copilot" : "Review with Copilot"}</span>
+                </button>
+                <button
+                  onClick={() => onNavigate("documents", "ADUROBIOTECHINC_03_28_2014-EX-10.1-COLLABORATION AGREEMENT.pdf")}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    padding: "5px 10px",
+                    borderRadius: "7px",
+                    fontSize: "11.5px",
+                    fontWeight: 500,
+                    background: "var(--surface)",
+                    color: "var(--text-2)",
+                    border: "1px solid var(--border)",
+                    cursor: "pointer",
+                    transition: "all 0.15s ease"
+                  }}
+                  onMouseEnter={e => e.currentTarget.style.borderColor = "var(--border-strong)"}
+                  onMouseLeave={e => e.currentTarget.style.borderColor = "var(--border)"}
+                >
+                  <i className="fa-solid fa-file-pdf" style={{ fontSize: 11, color: "#dc2626" }} />
+                  <span>{isVi ? "Xem văn bản gốc" : "View Contract"}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Alert Item 2: Atento SA */}
+            <div
+              style={{
+                padding: "12px 14px",
+                background: "rgba(217, 119, 6, 0.03)",
+                border: "1px solid rgba(217, 119, 6, 0.22)",
+                borderRadius: "10px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "8px",
+                transition: "all 0.15s ease",
+              }}
+              onMouseEnter={e => e.currentTarget.style.borderColor = "rgba(217, 119, 6, 0.45)"}
+              onMouseLeave={e => e.currentTarget.style.borderColor = "rgba(217, 119, 6, 0.22)"}
+            >
+              <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
+                <div style={{ display: "flex", alignItems: "flex-start", gap: 8, flex: 1, minWidth: 0 }}>
+                  <div style={{
+                    width: 22,
+                    height: 22,
+                    borderRadius: 6,
+                    background: "rgba(217, 119, 6, 0.12)",
+                    color: "#d97706",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                    marginTop: 1
+                  }}>
+                    <i className="fa-solid fa-circle-exclamation" style={{ fontSize: 10 }} />
+                  </div>
+                  <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-1)", lineHeight: 1.35 }}>
+                    Hợp đồng Dịch vụ ATENTO SA (#CUAD_002)
+                  </span>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                  <span style={{ fontSize: "10px", fontWeight: 700, color: "#d97706", background: "rgba(217,119,6,0.12)", padding: "2px 7px", borderRadius: "4px", textTransform: "uppercase" }}>
+                    {isVi ? "Cảnh báo" : "Warning"}
+                  </span>
+                  <span style={{ fontSize: "11px", fontWeight: 700, color: "#d97706", background: "rgba(217,119,6,0.08)", padding: "2px 7px", borderRadius: "4px", fontFamily: "var(--f-mono)" }}>
+                    $420,000 USD
+                  </span>
+                </div>
+              </div>
+              <p style={{ fontSize: "11.5px", color: "var(--text-3)", margin: 0, lineHeight: 1.45 }}>
+                {isVi
+                  ? "Hợp đồng dịch vụ thiếu điều khoản chấm dứt trước hạn, khó thoái lui nếu đối tác vi phạm cam kết SLA."
+                  : "Missing Termination Clause in master services contract, preventing exit upon SLA breach."}
+              </p>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 1 }}>
+                <button
+                  onClick={() => handleOmnibarSubmit("Đề xuất bổ sung Termination Clause cho HĐ ATENTO SA")}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    padding: "5.5px 11px",
+                    borderRadius: "7px",
+                    fontSize: "11.5px",
+                    fontWeight: 600,
+                    background: "linear-gradient(135deg, #0891b2 0%, #06b6d4 100%)",
+                    color: "#ffffff",
+                    border: "none",
+                    cursor: "pointer",
+                    boxShadow: "0 2px 6px rgba(8, 145, 178, 0.25)",
+                    transition: "all 0.15s ease"
+                  }}
+                  onMouseEnter={e => e.currentTarget.style.opacity = "0.9"}
+                  onMouseLeave={e => e.currentTarget.style.opacity = "1"}
+                >
+                  <i className="fa-solid fa-wand-magic-sparkles" style={{ fontSize: 10 }} />
+                  <span>{isVi ? "Rà soát với Copilot" : "Review with Copilot"}</span>
+                </button>
+                <button
+                  onClick={() => onNavigate("documents", "ATENTOSA_04_24_2017-EX-10.1-SERVICES AGREEMENT.pdf")}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    padding: "5px 10px",
+                    borderRadius: "7px",
+                    fontSize: "11.5px",
+                    fontWeight: 500,
+                    background: "var(--surface)",
+                    color: "var(--text-2)",
+                    border: "1px solid var(--border)",
+                    cursor: "pointer",
+                    transition: "all 0.15s ease"
+                  }}
+                  onMouseEnter={e => e.currentTarget.style.borderColor = "var(--border-strong)"}
+                  onMouseLeave={e => e.currentTarget.style.borderColor = "var(--border)"}
+                >
+                  <i className="fa-solid fa-file-pdf" style={{ fontSize: 11, color: "#dc2626" }} />
+                  <span>{isVi ? "Xem văn bản gốc" : "View Contract"}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Alert Item 3: ERP Telemetry */}
+            <div
+              style={{
+                padding: "12px 14px",
+                background: "rgba(8, 145, 178, 0.03)",
+                border: "1px solid rgba(8, 145, 178, 0.22)",
+                borderRadius: "10px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "8px",
+                transition: "all 0.15s ease",
+              }}
+              onMouseEnter={e => e.currentTarget.style.borderColor = "rgba(8, 145, 178, 0.45)"}
+              onMouseLeave={e => e.currentTarget.style.borderColor = "rgba(8, 145, 178, 0.22)"}
+            >
+              <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
+                <div style={{ display: "flex", alignItems: "flex-start", gap: 8, flex: 1, minWidth: 0 }}>
+                  <div style={{
+                    width: 22,
+                    height: 22,
+                    borderRadius: 6,
+                    background: "rgba(8, 145, 178, 0.12)",
+                    color: "#0891b2",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                    marginTop: 1
+                  }}>
+                    <i className="fa-solid fa-chart-line" style={{ fontSize: 10 }} />
+                  </div>
+                  <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-1)", lineHeight: 1.35 }}>
+                    Biến động Đơn hàng VIP: Công ty Cơ khí Đông Nam
+                  </span>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                  <span style={{ fontSize: "10px", fontWeight: 700, color: "#0891b2", background: "rgba(8,145,178,0.12)", padding: "2px 7px", borderRadius: "4px", textTransform: "uppercase" }}>
+                    {isVi ? "Theo dõi ERP" : "ERP Alert"}
+                  </span>
+                  <span style={{ fontSize: "11px", fontWeight: 700, color: "#d97706", background: "rgba(217,119,6,0.08)", padding: "2px 7px", borderRadius: "4px", fontFamily: "var(--f-mono)" }}>
+                    -30% Q/Q
+                  </span>
+                </div>
+              </div>
+              <p style={{ fontSize: "11.5px", color: "var(--text-3)", margin: 0, lineHeight: 1.45 }}>
+                {isVi
+                  ? "Dữ liệu bán hàng ghi nhận đơn đặt hàng giảm 30% so với cùng kỳ. Cần chỉ đạo phụ trách kinh doanh đối soát nhu cầu."
+                  : "ERP data indicates a 30% reduction in quarterly orders. Sales follow-up recommended."}
+              </p>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 1 }}>
+                <button
+                  onClick={() => onNavigate("executive")}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    padding: "5.5px 11px",
+                    borderRadius: "7px",
+                    fontSize: "11.5px",
+                    fontWeight: 600,
+                    background: "var(--surface)",
+                    color: "var(--blue)",
+                    border: "1px solid rgba(8, 145, 178, 0.3)",
+                    cursor: "pointer",
+                    boxShadow: "0 1px 3px rgba(0,0,0,0.03)",
+                    transition: "all 0.15s ease"
+                  }}
+                  onMouseEnter={e => e.currentTarget.style.background = "var(--blue-dim)"}
+                  onMouseLeave={e => e.currentTarget.style.background = "var(--surface)"}
+                >
+                  <i className="fa-solid fa-chart-line" style={{ fontSize: 11 }} />
+                  <span>{isVi ? "Kiểm tra số liệu ERP" : "Inspect ERP Telemetry"}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </Card>
+
+        {/* RIGHT COLUMN: NHẬT KÝ ĐƠN HÀNG BÁN HÀNG THỜI GIAN THỰC (100% REAL ERP) */}
+        <Card
+          title={isVi ? "Nhật ký tác nghiệp gần đây" : "Recent Activities"}
+          subtitle={isVi ? "Cập nhật thời gian thực các truy vấn và văn bản xử lý" : "Real-time query & transaction activities"}
           actions={
             <Button variant="ghost" size="sm" onClick={() => onNavigate("reports")}>
-              {isVi ? "Xem tất cả" : "View all"}
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <span>{isVi ? "Xem tất cả" : "View all"}</span>
+                <i className="fa-solid fa-chevron-right" style={{ fontSize: 10 }} />
+              </span>
             </Button>
           }
           padding="0"
+          style={{ height: "100%", display: "flex", flexDirection: "column" }}
         >
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            {(liveActivities.length > 0 ? liveActivities : RECENT_ACTIVITIES.slice(0, 4)).map((act, idx) => {
-              const AIcon = act.icon || DollarSign;
-              return (
-                <div
-                  key={act.id}
-                  style={{
-                    display: "flex",
-                    alignItems: "flex-start",
-                    justifyContent: "space-between",
-                    gap: "14px",
-                    padding: "16px 20px",
-                    borderBottom: idx < RECENT_ACTIVITIES.length - 1 ? "1px solid var(--border-subtle, #EDF2F7)" : "none",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "flex-start", gap: "12px", minWidth: 0 }}>
-                    <div
-                      style={{
-                        width: 34,
-                        height: 34,
-                        borderRadius: "var(--r-md, 8px)",
-                        background: "var(--surface-3, #EDF2F7)",
-                        color: "var(--text-2, #334155)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        flexShrink: 0,
-                        marginTop: "2px",
-                      }}
-                    >
-                      <AIcon size={16} strokeWidth={2} />
-                    </div>
+          {(() => {
+            const renderedActs = (liveActivities && liveActivities.length > 0)
+              ? liveActivities.slice(0, 6)
+              : RECENT_ACTIVITIES.slice(0, 6);
 
-                    <div style={{ minWidth: 0 }}>
+            return (
+              <div style={{ display: "flex", flexDirection: "column", height: "100%", justifyContent: "space-between" }}>
+                <div style={{ display: "flex", flexDirection: "column" }}>
+                  {renderedActs.map((act, idx) => {
+                    return (
                       <div
+                        key={act.id || idx}
+                        onClick={() => onNavigate("executive")}
                         style={{
-                          fontSize: "13px",
-                          fontWeight: 600,
-                          color: "var(--text-1, #0F172A)",
-                          lineHeight: 1.4,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "12px",
+                          padding: "11px 18px",
+                          borderBottom: idx < renderedActs.length - 1 ? "1px solid var(--border-soft, #f1f5f9)" : "none",
+                          transition: "all 0.15s ease",
+                          cursor: "pointer"
                         }}
+                        onMouseEnter={e => e.currentTarget.style.background = "var(--surface-hover, rgba(8,145,178,0.03))"}
+                        onMouseLeave={e => e.currentTarget.style.background = "transparent"}
                       >
-                        {act.title || (isVi ? act.titleVi : act.titleEn)}
-                      </div>
-                      <div style={{ fontSize: "12px", color: "var(--text-3, #64748B)", marginTop: "3px" }}>
-                        {act.description || (isVi ? act.metaVi : act.metaEn)}
-                      </div>
-                    </div>
-                  </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0, flex: 1 }}>
+                          {/* Icon đơn hàng trực quan, tinh gọn theo cấu trúc gốc */}
+                          <div
+                            style={{
+                              width: 34,
+                              height: 34,
+                              borderRadius: "8px",
+                              background: "rgba(8, 145, 178, 0.08)",
+                              color: "#0891b2",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              flexShrink: 0,
+                            }}
+                          >
+                            <i className="fa-regular fa-file-lines" style={{ fontSize: 14 }} />
+                          </div>
 
-                  <span
-                    style={{
-                      fontSize: "11.5px",
-                      color: "var(--text-4, #94A3B8)",
-                      whiteSpace: "nowrap",
-                      flexShrink: 0,
-                    }}
-                  >
-                    {act.timestamp || (isVi ? act.timeVi : act.timeEn)}
-                  </span>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            {/* Title: Giữ nguyên cấu trúc "Đơn hàng mới #..." */}
+                            <div
+                              style={{
+                                fontSize: "13px",
+                                fontWeight: 600,
+                                color: "var(--text-1, #0F172A)",
+                                whiteSpace: "nowrap",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis"
+                              }}
+                              title={act.title || (isVi ? act.titleVi : act.titleEn)}
+                            >
+                              {act.title || (isVi ? act.titleVi : act.titleEn)}
+                            </div>
+
+                            {/* Description: 100% Khách hàng thật và số tiền thật */}
+                            <div
+                              style={{
+                                fontSize: "11.5px",
+                                color: "var(--text-3, #64748B)",
+                                marginTop: "2px",
+                                whiteSpace: "nowrap",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis"
+                              }}
+                              title={act.description || (isVi ? act.metaVi : act.metaEn)}
+                            >
+                              {act.description || (isVi ? act.metaVi : act.metaEn)}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Right: Ngày giao dịch & Badge số tiền trực quan */}
+                        <div style={{ textAlign: "right", flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "2px" }}>
+                          <span
+                            style={{
+                              fontSize: "11px",
+                              color: "var(--text-4, #94A3B8)",
+                              whiteSpace: "nowrap",
+                              fontFamily: "var(--f-mono)"
+                            }}
+                          >
+                            {act.timestamp || act.timeVi || "2014-06-30"}
+                          </span>
+                          {act.badge && (
+                            <span
+                              style={{
+                                fontSize: "10.5px",
+                                fontWeight: 600,
+                                color: "#059669",
+                                background: "rgba(5, 150, 105, 0.08)",
+                                padding: "1px 6px",
+                                borderRadius: "4px",
+                                fontFamily: "var(--f-mono)",
+                                letterSpacing: "-0.2px"
+                              }}
+                            >
+                              {act.badge}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              );
-            })}
-          </div>
-        </Card>
 
-        {/* RIGHT: INSTANT RISK HOTSPOT */}
-        <Card
-          title={isVi ? "Đài quan sát rủi ro tức thì" : "Instant Risk Observatory"}
-          subtitle={isVi ? "Phát hiện tự động bởi mô hình GraphRAG" : "Automated triggers from GraphRAG reasoning"}
-          padding="20px"
-        >
-          <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-            <div
-              style={{
-                padding: "16px",
-                background: "var(--amber-soft, rgba(217,119,6,0.08))",
-                border: "1px solid rgba(217,119,6,0.25)",
-                borderRadius: "var(--r-md, 8px)",
-              }}
-            >
-              <div
-                style={{
+                {/* Thanh trạng thái neo đáy card chuẩn gốc */}
+                <div style={{
+                  padding: "10px 18px",
+                  background: "var(--surface-2)",
+                  borderTop: "1px solid var(--border-soft)",
                   display: "flex",
                   alignItems: "center",
-                  gap: "8px",
-                  fontSize: "13.5px",
-                  fontWeight: 700,
-                  color: "var(--amber, #D97706)",
-                  marginBottom: "6px",
-                }}
-              >
-                <ShieldAlert size={16} strokeWidth={2} />
-                <span>{isVi ? `${riskCount} cảnh báo rủi ro hợp đồng & giao dịch` : `${riskCount} active legal & order risks`}</span>
+                  justifyContent: "space-between",
+                  fontSize: "11.5px",
+                  color: "var(--text-3)",
+                  marginTop: "auto"
+                }}>
+                  <span style={{ display: "flex", alignItems: "center", gap: "7px" }}>
+                    <i className="fa-solid fa-bolt" style={{ color: "var(--cyan)", fontSize: "11px" }} />
+                    <span style={{ fontWeight: 500 }}>
+                      {isVi ? "31,465 giao dịch đồng bộ từ ERP AdventureWorks" : "31,465 synchronized AdventureWorks ERP transactions"}
+                    </span>
+                  </span>
+                  <button
+                    onClick={() => onNavigate("reports")}
+                    style={{
+                      color: "var(--blue)",
+                      fontWeight: 600,
+                      fontSize: "11.5px",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "4px",
+                      cursor: "pointer",
+                      background: "none",
+                      border: "none",
+                      padding: 0
+                    }}
+                  >
+                    <span>{isVi ? "Xem tất cả" : "View all"}</span>
+                    <i className="fa-solid fa-chevron-right" style={{ fontSize: 9 }} />
+                  </button>
+                </div>
               </div>
-              <p
-                style={{
-                  fontSize: "12.5px",
-                  color: "var(--text-2, #334155)",
-                  lineHeight: 1.5,
-                  margin: 0,
-                }}
-              >
-                {isVi
-                  ? "Neo4j phát hiện 5 hợp đồng thiếu điều khoản giới hạn trách nhiệm (Limitation of Liability), 4 hợp đồng thiếu cam kết bồi thường và 4 giao dịch vượt ngưỡng $25,000 USD."
-                  : "Neo4j identified 5 contracts lacking liability limitation clauses, 4 lacking indemnification, and 4 sales orders exceeding $25,000 USD."}
-              </p>
-              <div style={{ marginTop: "12px" }}>
-                <Button variant="dangerSoft" size="sm" onClick={() => onNavigate("risk")}>
-                  {isVi ? "Xem chi tiết rủi ro →" : "Inspect risk details →"}
-                </Button>
-              </div>
-            </div>
-
-
-            <div
-              style={{
-                border: "1px dashed var(--border-strong, #CBD5E1)",
-                borderRadius: "var(--r-md, 8px)",
-                padding: "20px 16px",
-                textAlign: "center",
-                background: "var(--surface-2, #F8FAFC)",
-              }}
-            >
-              <Inbox size={22} style={{ color: "var(--text-4, #94A3B8)", margin: "0 auto 8px" }} />
-              <div style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-2, #334155)" }}>
-                {isVi ? "Hàng đợi kiểm duyệt HITL" : "HITL Approval Queue"}
-              </div>
-              <p style={{ fontSize: "12px", color: "var(--text-3, #64748B)", margin: "4px 0 0" }}>
-                {isVi ? "Hiện tại không có thực thể nào chờ phê duyệt." : "No entity extractions currently awaiting validation."}
-              </p>
-            </div>
-          </div>
+            );
+          })()}
         </Card>
+      </div>
       </div>
     </div>
   );
