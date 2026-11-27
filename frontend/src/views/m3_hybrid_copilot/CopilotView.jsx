@@ -346,7 +346,7 @@ function parseTableLines(tableLines) {
   return { headers, dataRows };
 }
 
-function renderFormattedMessage(text) {
+function renderFormattedMessage(text, isVi = true) {
   if (!text) return null;
 
   // 1. Chuẩn hóa phân tách dòng triệt để
@@ -2110,7 +2110,7 @@ export default function CopilotView({
                       {/* Executive Visual Spotlight Card (Tóm tắt cốt lõi trực quan) */}
                       <ExecutiveSpotlightCard text={msg.introText || msg.text || msg.answer || ""} isVi={isVi} />
 
-                      {renderFormattedMessage(msg.introText || msg.text || msg.answer || "")}
+                      {renderFormattedMessage(msg.introText || msg.text || msg.answer || "", isVi)}
 
                       {/* Risk Callout */}
                       {msg.riskBox && (
