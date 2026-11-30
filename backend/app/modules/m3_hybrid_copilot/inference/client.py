@@ -280,18 +280,19 @@ class OllamaClient:
                     if c not in selected:
                         selected.append(c)
                 ordered_chunks = selected
-            TOTAL_CONTEXT_BUDGET = 6000
+            TOTAL_CONTEXT_BUDGET = 4200
 
         used_chunks = []
         chunks_text_list = []
         current_context_len = 0
 
+        # ponytail: up to 5 chunks max, bounded by 4200 char budget to prevent prompt bloat and LLM timeouts
         for i, c in enumerate(ordered_chunks[:5]):
             t = (c.get("text") or c.get("content") or "").strip()
             cname = c.get("source_file") or c.get("contract_name") or c.get("name") or "Tài liệu"
             cid = c.get("chunk_index") if c.get("chunk_index") is not None else c.get("chunk_id", i + 1)
             if t:
-                max_chunk_chars = 1500 if is_cuad_document else (2500 if len(ordered_chunks) <= 3 else 1800)
+                max_chunk_chars = 1000 if is_cuad_document else 1200
                 chunk_slice = t[:max_chunk_chars]
                 if current_context_len + len(chunk_slice) > TOTAL_CONTEXT_BUDGET and used_chunks:
                     break
@@ -301,7 +302,7 @@ class OllamaClient:
 
         chunks_context = "\n\n".join(chunks_text_list)
 
-        # 2. Trích xuất text từ graph entities
+        # 2. Trích xuất text từ graph entities (tinh lọc tối đa 4)
         used_entities = []
         entities_text_list = []
         for e in graph_entities[:4]:
@@ -310,7 +311,7 @@ class OllamaClient:
             snippet = e.get("snippet")
             info = f"{name} ({labels})"
             if snippet:
-                info += f": {snippet[:500]}"
+                info += f": {snippet[:350]}"
             if name:
                 entities_text_list.append(info)
                 used_entities.append(e)
@@ -429,6 +430,9 @@ class OllamaClient:
                     "   - Nếu câu hỏi hỏi về một nhân sự, trưởng nhóm, vai trò hoặc điều khoản cụ thể: Trả lời trực tiếp thông tin đó ngay dòng đầu tiên.\n"
                     "   - Các chi tiết hỗ trợ hoặc chứng cứ trích đoạn BẮT BUỘC phải xuống dòng và đánh số rõ ràng (1., 2., 3.,...).\n"
                     "   - Trình bày công thức và giải thích một cách mạch lạc, dễ hiểu.\n"
+                    "   - ĐỐI VỚI BẢNG MA TRẬN TRUY XUẤT (TRACEABILITY MATRIX / SRS):\n"
+                    "     * Tên hệ thống BẮT BUỘC là 'GraphMind (Enterprise Knowledge Management Platform)', tuyệt đối không tự xưng là 'SaaS Legal Operations Platform' hay tên lạ nào khác.\n"
+                    "     * Khi xác định Module của một yêu cầu chức năng (FR), BẮT BUỘC đọc đúng giá trị tại cột 'Module Component' nằm cùng dòng của FR đó (ví dụ: dòng FR1 thì cột Module là 'M6: Admin & Security'), tuyệt đối không nhầm sang tên Module ở các dòng khác.\n"
                     + (doc_rules + "\n" if doc_rules else "")
                     + (excel_rules + "\n" if excel_rules else "") +
                     "3. QUY TẮC TỪ CHỐI & KIỂM TRA ĐỐI TƯỢNG (GROUNDING REFUSAL):\n"

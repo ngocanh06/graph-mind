@@ -1,0 +1,93 @@
+{
+  "architecture_comparison": {
+    "Traditional RAG (Pure Vector)": {
+      "Accuracy": 8.0,
+      "Faithfulness": 44.8,
+      "Context Recall": 4.5,
+      "Answer Relevance": 47.92,
+      "Retrieval Latency": 0.4987,
+      "E2E Latency (s)": 7.58,
+      "E2E Accuracy (%)": 100.0,
+      "Avg Prompt Tokens": 565.8,
+      "Avg Output Tokens": 87.7,
+      "Total Tokens/Query": 653.5,
+      "Self-Host API Cost": "$0.00 (Ollama)",
+      "Equiv GPT-4o Cost/1k": "$2.292"
+    },
+    "Pure GraphRAG": {
+      "Accuracy": 39.0,
+      "Faithfulness": 52.2,
+      "Context Recall": 27.0,
+      "Answer Relevance": 38.74,
+      "Retrieval Latency": 0.0276,
+      "E2E Latency (s)": 7.17,
+      "E2E Accuracy (%)": 100.0,
+      "Avg Prompt Tokens": 278.5,
+      "Avg Output Tokens": 92.8,
+      "Total Tokens/Query": 371.3,
+      "Self-Host API Cost": "$0.00 (Ollama)",
+      "Equiv GPT-4o Cost/1k": "$1.624"
+    },
+    "Hybrid Graph-Vector RAG (GraphMind)": {
+      "Accuracy": 47.0,
+      "Faithfulness": 68.2,
+      "Context Recall": 31.5,
+      "Answer Relevance": 58.14,
+      "Retrieval Latency": 0.5264,
+      "E2E Latency (s)": 8.02,
+      "E2E Accuracy (%)": 100.0,
+      "Avg Prompt Tokens": 608.3,
+      "Avg Output Tokens": 96.0,
+      "Total Tokens/Query": 704.3,
+      "Self-Host API Cost": "$0.00 (Ollama)",
+      "Equiv GPT-4o Cost/1k": "$2.481"
+    }
+  },
+  "strategy_comparison": {
+    "Local Search": {
+      "Accuracy": 43.0,
+      "Faithfulness": 65.8,
+      "Context Recall": 29.5,
+      "Answer Relevance": 44.34,
+      "Retrieval Latency": 0.153,
+      "E2E Latency (s)": 6.96,
+      "E2E Accuracy (%)": 100.0,
+      "Avg Prompt Tokens": 387.5,
+      "Avg Output Tokens": 92.8,
+      "Total Tokens/Query": 480.3,
+      "Self-Host API Cost": "$0.00 (Ollama)",
+      "Equiv GPT-4o Cost/1k": "$1.897"
+    },
+    "Global Search": {
+      "Accuracy": 7.0,
+      "Faithfulness": 44.2,
+      "Context Recall": 4.0,
+      "Answer Relevance": 42.21,
+      "Retrieval Latency": 0.5241,
+      "E2E Latency (s)": 7.2,
+      "E2E Accuracy (%)": 100.0,
+      "Avg Prompt Tokens": 372.2,
+      "Avg Output Tokens": 86.7,
+      "Total Tokens/Query": 458.9,
+      "Self-Host API Cost": "$0.00 (Ollama)",
+      "Equiv GPT-4o Cost/1k": "$1.798"
+    },
+    "Hybrid Search": {
+      "Accuracy": 47.0,
+      "Faithfulness": 68.2,
+      "Context Recall": 31.5,
+      "Answer Relevance": 58.62,
+      "Retrieval Latency": 0.5477,
+      "E2E Latency (s)": 7.91,
+      "E2E Accuracy (%)": 100.0,
+      "Avg Prompt Tokens": 534.3,
+      "Avg Output Tokens": 96.0,
+      "Total Tokens/Query": 630.3,
+      "Self-Host API Cost": "$0.00 (Ollama)",
+      "Equiv GPT-4o Cost/1k": "$2.296"
+    }
+  },
+  "sample_size_retrieval": 100,
+  "sample_size_e2e_llm": 6,
+  "model": "qwen2.5-7b-graphmind:latest"
+}
