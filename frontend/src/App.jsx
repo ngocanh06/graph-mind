@@ -74,19 +74,24 @@ const VALID_VIEWS = [
 
 function getInitialRouting() {
   try {
+    const hasToken = Boolean(localStorage.getItem("aegis_token"));
     // 1. Kiểm tra query parameters (?view=... hoặc ?mode=...)
     const params = new URLSearchParams(window.location.search);
     const queryView = params.get("view");
     const queryMode = params.get("mode");
+
+    if (queryMode === "login" || queryMode === "landing") {
+      return { mode: queryMode, view: "executive" };
+    }
+    if (!hasToken) {
+      return { mode: "login", view: "executive" };
+    }
 
     if (queryView === "graph") {
       return { mode: "app", view: "knowledge" };
     }
     if (queryView && VALID_VIEWS.includes(queryView)) {
       return { mode: "app", view: queryView };
-    }
-    if (queryMode === "login" || queryMode === "landing") {
-      return { mode: queryMode, view: "executive" };
     }
 
     // 2. Kiểm tra URL hash (#admin, #search, #login, #landing, #graph...)
@@ -114,8 +119,8 @@ function getInitialRouting() {
     console.error("Error determining initial route:", e);
   }
 
-  // Mặc định nếu chưa từng truy cập
-  return { mode: "app", view: "home" };
+  // Mặc định yêu cầu đăng nhập JWT
+  return { mode: "login", view: "executive" };
 }
 
 export default function App() {
@@ -359,6 +364,7 @@ export default function App() {
 
   // 3. ENTERPRISE WORKSPACE (ROLE-AWARE)
   return (
+    <ErrorBoundary>
     <div className="app-container" style={{ display: "flex", flexDirection: "row", height: "100vh", width: "100vw", overflow: "hidden", background: "var(--bg-app)" }}>
       {/* Modern SaaS Watcher Toast Preview */}
       <WatcherToast
@@ -406,7 +412,6 @@ export default function App() {
           onMarkAllNotifRead={markAllNotifRead}
         />
 
-        <ErrorBoundary>
         <main ref={workspaceRef} className="workspace" style={{ flex: 1, minHeight: 0, minWidth: 0, overflowY: "auto", overflowX: "hidden", background: "var(--base)" }}>
           {view === "home" && (
             <HomeView
@@ -529,8 +534,8 @@ export default function App() {
             />
           )}
         </main>
-        </ErrorBoundary>
       </div>
     </div>
+    </ErrorBoundary>
   );
 }

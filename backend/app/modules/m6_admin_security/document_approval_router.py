@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.postgres.database import get_db, AsyncSessionLocal
 from app.db.postgres.models.user import User
 from app.core.rbac import get_request_user
+from app.api.v1.auth import get_current_user
 from app.modules.m6_admin_security.rbac import is_system_admin, ADMIN_ONLY_DETAIL
 from app.modules.m6_admin_security.audit_service import log_action
 from app.modules.m6_admin_security.document_approval_model import KnowledgeUploadApproval
@@ -56,7 +57,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Document Upload Approvals (PB48, PB50, PB02)"])
 
-MAX_UPLOAD_SIZE = 50 * 1024 * 1024  # 50 MB
+MAX_UPLOAD_SIZE = 25 * 1024 * 1024  # 25 MB (SRS FR53/US60/PB67)
 DATA_ROOT = os.getenv("GRAPH_MIND_DATA_DIR", "/data")
 if os.name == "nt":
     PENDING_STAGING_DIR = os.path.join(tempfile.gettempdir(), "graphmind_pending_uploads")
@@ -209,17 +210,18 @@ async def submit_document_upload(
             detail=f"Định dạng tệp '.{ext}' không được hỗ trợ. Chỉ chấp nhận: PDF, CSV, DOCX, XLSX."
         )
 
-    # Read content & size
+    # Read content & size (25 MB limit aligned with SRS FR53 / US60 / PB67)
+    max_bytes = 25 * 1024 * 1024
     content_bytes = await file.read()
     file_size = len(content_bytes)
-    if file_size > MAX_UPLOAD_SIZE:
+    if file_size > max_bytes:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Dung lượng tệp ({round(file_size / (1024 * 1024), 2)}MB) vượt quá giới hạn tối đa 50MB."
+            detail=f"Dung lượng tệp ({round(file_size / (1024 * 1024), 2)}MB) vượt quá giới hạn tối đa 25MB."
         )
 
-    # Determine user role and department
-    user_role = (x_user_role or getattr(user, "role", "standard") or "standard").strip().lower()
+    # Determine user role strictly from authenticated JWT user (never trust client X-User-Role header)
+    user_role = (getattr(user, "role", "standard_user") or "standard_user").strip().lower()
     role_code = normalize_role_code(user_role)
     raw_dept = department_code or x_user_dept or getattr(user, "department", "SALES")
     norm_dept = normalize_dept_code(raw_dept)
@@ -484,7 +486,7 @@ async def list_upload_approvals(
 async def approve_upload_request(
     request_id: uuid.UUID,
     x_user_role: Optional[str] = Header(None),
-    user: User = Depends(get_request_user),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -497,11 +499,9 @@ async def approve_upload_request(
     """
     await ensure_approval_table(db)
 
-    effective_role = normalize_role_code(x_user_role or getattr(user, "role", "standard"))
-    if x_user_role:
-        is_admin = effective_role == "ADMIN"
-    else:
-        is_admin = is_system_admin(user) or effective_role == "ADMIN"
+    # Enforce Admin role strictly from authenticated JWT user (never trust client X-User-Role header)
+    effective_role = normalize_role_code(getattr(user, "role", "standard_user"))
+    is_admin = is_system_admin(user) or effective_role == "ADMIN"
     if not is_admin:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ADMIN_ONLY_DETAIL)
 
@@ -548,7 +548,7 @@ async def approve_upload_request(
     # 1. Save to Central Storage
     storage_res = save_file_to_storage(content_bytes, item.file_name, canonical_dept)
 
-    # 2. Ingest into Neo4j & Qdrant with resilient exception handling
+    # 2. Ingest into Neo4j & Qdrant — abort approval if ingestion fails (prevents silent PG/Graph/Vector drift)
     try:
         ingest_res = process_document_ingestion(
             content_bytes=content_bytes,
@@ -558,8 +558,12 @@ async def approve_upload_request(
             allow_skip_known=False
         )
     except Exception as e:
-        logger.warning(f"[Approval] Ingestion warning: {e}")
-        ingest_res = {"status": "warning", "message": str(e)}
+        logger.error(f"[Approval] Ingestion failed for {item.file_name}: {e}")
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Không thể nạp tài liệu vào Neo4j/Qdrant; yêu cầu phê duyệt đã được hủy bỏ: {e}",
+        )
 
     # 3. Update approval status
     item.status = "APPROVED"
@@ -603,7 +607,7 @@ async def reject_upload_request(
     request_id: uuid.UUID,
     payload: RejectPayload,
     x_user_role: Optional[str] = Header(None),
-    user: User = Depends(get_request_user),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -615,11 +619,9 @@ async def reject_upload_request(
     """
     await ensure_approval_table(db)
 
-    effective_role = normalize_role_code(x_user_role or getattr(user, "role", "standard"))
-    if x_user_role:
-        is_admin = effective_role == "ADMIN"
-    else:
-        is_admin = is_system_admin(user) or effective_role == "ADMIN"
+    # Enforce Admin role strictly from authenticated JWT user (never trust client X-User-Role header)
+    effective_role = normalize_role_code(getattr(user, "role", "standard_user"))
+    is_admin = is_system_admin(user) or effective_role == "ADMIN"
     if not is_admin:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ADMIN_ONLY_DETAIL)
 

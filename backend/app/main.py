@@ -6,6 +6,7 @@ Connects to live PostgreSQL, Neo4j Graph DB, and Qdrant Vector DB with real data
 """
 
 import os
+import re
 import time
 import logging
 import hashlib
@@ -14,7 +15,7 @@ from pathlib import Path
 from contextlib import asynccontextmanager
 from typing import Optional, List, Dict, Any
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Query, Header, Depends, Request
+from fastapi import FastAPI, HTTPException, Query, Header, Depends, Request, status
 from fastapi.responses import JSONResponse
 
 try:
@@ -464,8 +465,20 @@ def get_health():
         }
     }
 
+def _require_jwt_token(authorization: Optional[str] = Header(default=None)):
+    """Enforce valid Bearer JWT for sensitive read endpoints (NFR-02 / BR-02)."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Yêu cầu xác thực JWT.")
+    token = authorization.split(" ", 1)[1].strip()
+    from app.core.security import decode_access_token
+    payload = decode_access_token(token)
+    if not payload or "sub" not in payload:
+        raise HTTPException(status_code=401, detail="Token không hợp lệ hoặc đã hết hạn.")
+    return payload
+
+
 @app.get("/api/signals")
-def get_signals():
+def get_signals(_jwt: dict = Depends(_require_jwt_token)):
     signals = []
     try:
         neo4j_client.connect()
@@ -769,7 +782,7 @@ def run_cypher_endpoint(
 @app.get("/api/graph/entities")
 @app.get("/api/nodes")
 @app.get("/api/graph")
-def get_entities(limit: int = Query(default=100, le=500)):
+def get_entities(limit: int = Query(default=100, le=500), _jwt: dict = Depends(_require_jwt_token)):
     """Provides entities: uses live Neo4j if available, fallback to mock entities."""
     if neo4j_client.is_connected or neo4j_client.connect():
         nodes = neo4j_client.get_all_nodes(limit=limit)

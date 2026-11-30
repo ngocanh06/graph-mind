@@ -22,6 +22,9 @@ from app.modules.m6_admin_security.session_service import ensure_sessions_table
 
 @pytest.mark.asyncio
 async def test_single_active_session_kick():
+    from app.db.postgres.database import engine as pg_engine
+    if type(pg_engine).__name__ == "MockAsyncEngine":
+        pytest.skip("Live Postgres integration test skipped under PR0 MockAsyncEngine sandbox.")
     transport = ASGITransport(app=app)
     async with AsyncSessionLocal() as db:
         await ensure_sessions_table(db)

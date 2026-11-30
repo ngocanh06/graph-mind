@@ -98,9 +98,13 @@ async def login(
     user = result.scalar_one_or_none()
 
     if not user or user.deleted_at is not None:
+        attempts, _ = _FAILED_LOGINS.get(clean_identifier, (0, 0.0))
+        attempts += 1
+        lock_until = now_ts + _LOCKOUT_SECONDS if attempts >= _MAX_FAILED_ATTEMPTS else 0.0
+        _FAILED_LOGINS[clean_identifier] = (attempts, lock_until)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Tài khoản không tồn tại trong hệ thống.",
+            detail="Tên đăng nhập/email hoặc mật khẩu không chính xác.",
         )
 
     if not user.is_active or getattr(user, "status", "active") == "locked":
@@ -116,11 +120,9 @@ async def login(
         attempts += 1
         lock_until = now_ts + _LOCKOUT_SECONDS if attempts >= _MAX_FAILED_ATTEMPTS else 0.0
         _FAILED_LOGINS[clean_identifier] = (attempts, lock_until)
-        remaining = _MAX_FAILED_ATTEMPTS - attempts
-        warn_msg = f"Mật khẩu không chính xác. Bạn còn {remaining} lần thử trước khi tài khoản bị tạm khóa 5 phút." if remaining > 0 else "Mật khẩu không chính xác. Tài khoản đã bị tạm khóa 5 phút."
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=warn_msg,
+            detail="Tên đăng nhập/email hoặc mật khẩu không chính xác.",
         )
 
     # Đăng nhập thành công — xóa bộ đếm thất bại

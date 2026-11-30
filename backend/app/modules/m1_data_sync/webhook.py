@@ -18,7 +18,7 @@ import subprocess
 from typing import Dict, Any, List, Optional
 from datetime import datetime
 
-from fastapi import APIRouter, UploadFile, File, Form, Header, HTTPException, status, Depends
+from fastapi import APIRouter, UploadFile, File, Form, Header, HTTPException, Query, status, Depends
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
@@ -716,8 +716,27 @@ def get_watcher_sync_status():
     }
 
 
+def _verify_watcher_jwt(
+    authorization: Optional[str] = Header(default=None),
+    token: Optional[str] = Query(default=None),
+):
+    """Require valid Bearer JWT (header or ?token= for SSE EventSource) per NFR-02."""
+    raw = None
+    if authorization and authorization.lower().startswith("bearer "):
+        raw = authorization.split(" ", 1)[1].strip()
+    elif token:
+        raw = token.strip()
+    if not raw:
+        raise HTTPException(status_code=401, detail="Yêu cầu xác thực JWT.")
+    from app.core.security import decode_access_token
+    payload = decode_access_token(raw)
+    if not payload or "sub" not in payload:
+        raise HTTPException(status_code=401, detail="Token không hợp lệ hoặc đã hết hạn.")
+    return payload
+
+
 @router.get("/file-watcher/events")
-def get_all_watcher_events(limit: int = 50):
+def get_all_watcher_events(limit: int = 50, _jwt: dict = Depends(_verify_watcher_jwt)):
     """Returns event log for Notification Center."""
     logs = get_watcher_sync_logs()
     return {
@@ -754,7 +773,7 @@ def get_known_hashes_endpoint():
 
 
 @router.get("/file-watcher/stream")
-async def stream_watcher_events():
+async def stream_watcher_events(_jwt: dict = Depends(_verify_watcher_jwt)):
     """
     Server-Sent Events (SSE) live push stream for instant 0ms notification in frontend.
     Dispatches created, modified, deleted, renamed events in realtime.

@@ -1140,7 +1140,7 @@ export default function GraphPanel({ lang = "vi", onSelectNode = null, initialSe
                 })}
 
                 {/* Nodes (Orbs with Icons + Pill Badges) */}
-                {filteredNodes.map((n) => {
+                {Array.from(new Map(filteredNodes.map((item) => [item._id, item])).values()).map((n) => {
                   const pos = nodePositions[n._id] || { x: 440, y: 300 };
                   const color = getLabelColor(n._labels);
                   const isSelected = selectedNode?._id === n._id;

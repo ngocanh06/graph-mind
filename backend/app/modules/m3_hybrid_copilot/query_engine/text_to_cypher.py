@@ -29,7 +29,7 @@ except ImportError:
     )
 
 # Mutating keywords strictly forbidden
-FORBIDDEN_KEYWORDS = {"CREATE", "DELETE", "MERGE", "SET", "REMOVE", "DROP", "ALTER", "DETACH"}
+FORBIDDEN_KEYWORDS = {"CREATE", "DELETE", "MERGE", "SET", "REMOVE", "DROP", "ALTER", "DETACH", "CALL", "LOAD"}
 
 # Serving eligibility filter for Document nodes strictly aligned with PR1 V3 & Layer 2 (Backward Compatibility Enabled)
 CYPHER_SERVING_ELIGIBILITY_FILTER = (

@@ -138,16 +138,17 @@ class QdrantClientWrapper:
                         if col_names:
                             self._collection = col_names[0]
                             print(f"[Qdrant] Collection notice: {col_err}")
-            # Ensure keyword/bool indexes on critical lookup and RBAC filter fields
-            try:
-                self._client.create_payload_index(collection_name=self._collection, field_name="contract_name", field_schema="keyword")
-                self._client.create_payload_index(collection_name=self._collection, field_name="doc_id", field_schema="keyword")
-                self._client.create_payload_index(collection_name=self._collection, field_name="document_id", field_schema="keyword")
-                self._client.create_payload_index(collection_name=self._collection, field_name="department", field_schema="keyword")
-                self._client.create_payload_index(collection_name=self._collection, field_name="entity_type", field_schema="keyword")
-                self._client.create_payload_index(collection_name=self._collection, field_name="is_active", field_schema="bool")
-            except Exception:
-                pass
+            # Ensure keyword/bool indexes on critical lookup and RBAC filter fields across active collections
+            for target_col in dict.fromkeys([self._collection, *(c for c in col_names if c in {"cuad_contracts", "adventureworks_entities"})]):
+                try:
+                    self._client.create_payload_index(collection_name=target_col, field_name="contract_name", field_schema="keyword")
+                    self._client.create_payload_index(collection_name=target_col, field_name="doc_id", field_schema="keyword")
+                    self._client.create_payload_index(collection_name=target_col, field_name="document_id", field_schema="keyword")
+                    self._client.create_payload_index(collection_name=target_col, field_name="department", field_schema="keyword")
+                    self._client.create_payload_index(collection_name=target_col, field_name="entity_type", field_schema="keyword")
+                    self._client.create_payload_index(collection_name=target_col, field_name="is_active", field_schema="bool")
+                except Exception:
+                    pass
             self._connected = True
             print(f"[Qdrant] Connected to {host}:{port}, active collection={self._collection}")
             return True

@@ -47,23 +47,26 @@ export default function ReportsView({ onNavigate, t, lang, role = "executive", c
         const res = await generateExecutiveBriefing(timeRange, "executive");
         if (res && res.briefing) {
           setLiveBriefing(res.briefing);
+          setHasGeneratedReport(true);
+          setGeneratedDate(
+            new Date().toLocaleDateString(isVi ? "vi-VN" : "en-GB", {
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+              hour: "2-digit",
+              minute: "2-digit"
+            })
+          );
+          showToast(isVi ? "Báo cáo Lãnh đạo đã được tổng hợp từ dữ liệu thực." : "Executive briefing synthesized from live data.");
+        } else {
+          showToast(isVi ? "Không thể tạo báo cáo điều hành từ API. Vui lòng thử lại." : "Failed to generate executive briefing from API.");
         }
       }
     } catch (err) {
       console.warn("[ReportsView] Briefing error:", err);
+      showToast(isVi ? `Lỗi tạo báo cáo: ${err?.message || "Server error"}` : `Briefing error: ${err?.message || "Server error"}`);
     } finally {
       setIsGenerating(false);
-      setHasGeneratedReport(true);
-      setGeneratedDate(
-        new Date().toLocaleDateString(isVi ? "vi-VN" : "en-GB", {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit"
-        })
-      );
-      showToast(isVi ? "Báo cáo Lãnh đạo đã được tổng hợp từ dữ liệu thực." : "Executive briefing synthesized from live data.");
     }
   };
 
@@ -495,26 +498,10 @@ if (isSalesRole && reportMode === "shift") {
         <div className="flex items-center gap-space-xs">
           <button
             onClick={handleCopySummary}
-            className="btn sm"
-            title="Sao chép tóm tắt điều hành"
+            className="btn primary sm"
+            title={isVi ? "Sao chép tóm tắt điều hành (Xuất file Word/PDF nằm ngoài phạm vi MVP)" : "Copy executive summary (Word/PDF binary export is out of MVP scope)"}
           >
             {isVi ? "Sao chép Tóm tắt" : "Copy Summary"}
-          </button>
-          <button
-            onClick={handleExportWord}
-            className="btn sm flex items-center gap-1.5"
-            title={isVi ? "Xuất báo cáo chiến lược ra file Word (.doc)" : "Export strategic briefing to Word (.doc)"}
-          >
-            <Icon name="fa-solid fa-file-word" size={13} style={{ color: "#0891b2" }} />
-            <span>{isVi ? "Xuất Word" : "Export Word"}</span>
-          </button>
-          <button
-            onClick={handleExportPDF}
-            className="btn primary sm flex items-center gap-1.5"
-            title={isVi ? "In hoặc Lưu báo cáo chiến lược dưới dạng PDF A4" : "Print or save briefing as PDF"}
-          >
-            <Icon name="fa-solid fa-file-pdf" size={13} />
-            <span>{isVi ? "Xuất PDF" : "Export PDF"}</span>
           </button>
         </div>
       </div>
@@ -729,7 +716,7 @@ if (isSalesRole && reportMode === "shift") {
                     99.4%
                   </div>
                   <div style={{ fontSize: 11.5, color: "var(--text-3)" }}>
-                    {isVi ? "52.283 Nodes · 40.194 Vectors · 0 Orphan" : "52,283 Nodes · 40,194 Vectors · 0 Orphan"}
+                    {isVi ? "56.139 Nodes Neo4j · 58.630 Vectors Qdrant · 0 Trùng lặp" : "56,139 Neo4j Nodes · 58,630 Qdrant Vectors · 0 Duplicates"}
                   </div>
                 </div>
 
@@ -768,7 +755,7 @@ if (isSalesRole && reportMode === "shift") {
                     100%
                   </div>
                   <div style={{ fontSize: 11.5, color: "var(--text-3)" }}>
-                    {isVi ? "2FA Active · Mã hóa SHA256 · Kiểm soát phân tầng" : "2FA Active · SHA256 hashed · Tiered access"}
+                    {isVi ? "JWT HS256 · Phiên đơn (JTI) · 2D RBAC · Audit bất biến" : "JWT HS256 · Single Session (JTI) · 2D RBAC · Immutable Audit"}
                   </div>
                 </div>
               </div>

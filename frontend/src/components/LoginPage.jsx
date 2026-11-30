@@ -17,8 +17,8 @@ export default function LoginPage({
   const isVi = lang === "vi";
 
   // Thông tin đăng nhập
-  const [identifier, setIdentifier] = useState("exec");
-  const [password, setPassword] = useState("123456");
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(true);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
@@ -235,30 +235,30 @@ export default function LoginPage({
             <div style={{ borderLeft: "2.5px solid #3fcb8e", paddingLeft: "12px" }}>
               <div style={{ fontSize: "12.5px", fontWeight: "700", color: "#ffffff", display: "flex", alignItems: "center", gap: "6px" }}>
                 <Icon name="fa-solid fa-shield-halved" size={15} style={{ color: "#3fcb8e", fontSize: "11px" }} />
-                <span>{isVi ? "Chuẩn Doanh Nghiệp" : "Enterprise Security"}</span>
+                <span>{isVi ? "Bảo Mật Phiên JWT" : "Single Active Session"}</span>
               </div>
               <div style={{ fontSize: "11px", color: "#94a3b8", marginTop: "4px", lineHeight: "1.4" }}>
-                {isVi ? "Tiêu chuẩn SOC2 Type II, ISO/IEC 27001 & mã hóa AES-256" : "SOC2 Type II, ISO 27001 readiness & AES-256 encryption"}
+                {isVi ? "Thu hồi JTI tự động khi đăng nhập đồng thời & Nhật ký kiểm toán" : "JTI revocation on concurrent login & immutable audit trail"}
               </div>
             </div>
 
             <div style={{ borderLeft: "2.5px solid #e3a947", paddingLeft: "12px" }}>
               <div style={{ fontSize: "12.5px", fontWeight: "700", color: "#ffffff", display: "flex", alignItems: "center", gap: "6px" }}>
                 <Icon name="fa-solid fa-key" size={15} style={{ color: "#e3a947", fontSize: "11px" }} />
-                <span>{isVi ? "Đăng Nhập Một Lần" : "Enterprise SSO"}</span>
+                <span>{isVi ? "Khôi Phục Email OTP" : "Self-Service Email OTP"}</span>
               </div>
               <div style={{ fontSize: "11px", color: "#94a3b8", marginTop: "4px", lineHeight: "1.4" }}>
-                {isVi ? "Tích hợp liền mạch SAML 2.0, Microsoft Entra ID & Okta" : "Seamless integration with SAML 2.0, Entra ID & Okta"}
+                {isVi ? "Xác thực OTP 6 số (HMAC-SHA256, hiệu lực 5 phút, tối đa 3 lần thử)" : "6-digit HMAC-SHA256 OTP recovery (5-min expiry, 3-attempt cap)"}
               </div>
             </div>
 
             <div style={{ borderLeft: "2.5px solid #a78bfa", paddingLeft: "12px" }}>
               <div style={{ fontSize: "12.5px", fontWeight: "700", color: "#ffffff", display: "flex", alignItems: "center", gap: "6px" }}>
                 <Icon name="fa-solid fa-server" size={15} style={{ color: "#a78bfa", fontSize: "11px" }} />
-                <span>{isVi ? "Hạ Tầng Riêng Tư" : "Private Deployment"}</span>
+                <span>{isVi ? "Hạ Tầng Tự Chủ" : "On-Premise Self-Hosted"}</span>
               </div>
               <div style={{ fontSize: "11px", color: "#94a3b8", marginTop: "4px", lineHeight: "1.4" }}>
-                {isVi ? "Hỗ trợ Private Cloud, On-Premise & Zero-Data-Retention" : "Private Cloud, On-Premise & zero-data-retention AI"}
+                {isVi ? "Qwen2.5-7B chạy cục bộ qua Ollama · 0 byte dữ liệu ra ngoài" : "Local Ollama Qwen2.5-7B inference · 0 bytes external leakage"}
               </div>
             </div>
           </div>
@@ -266,7 +266,7 @@ export default function LoginPage({
 
         {/* Chân trang cột trái */}
         <div style={{ fontSize: "11.5px", color: "#64748b", fontFamily: "var(--f-mono)", zIndex: 2 }}>
-          AEGIS EKMP Enterprise Architecture · SSO/SAML 2.0 · Python FastAPI Engine
+          GraphMind Hybrid GraphRAG · JWT &amp; 2D RBAC · Python FastAPI Engine
         </div>
       </div>
 
@@ -378,7 +378,8 @@ export default function LoginPage({
             </div>
           )}
 
-          {/* Hộp chọn nhanh tài khoản hệ thống đã seed */}
+          {/* Hộp chọn nhanh chỉ hiển thị khi bật cờ VITE_DEMO_ACCOUNTS=true */}
+          {import.meta.env.VITE_DEMO_ACCOUNTS === "true" && (
           <div style={{
             background: "#f8fafc",
             border: "1px solid #e2e8f0",
@@ -387,8 +388,7 @@ export default function LoginPage({
             marginBottom: "16px"
           }}>
             <div style={{ fontSize: "11px", fontWeight: "700", color: "#64748b", marginBottom: "6px", display: "flex", justifyContent: "space-between" }}>
-              <span>{isVi ? "TÀI KHOẢN MẪU ĐÃ CÓ TRONG POSTGRESQL:" : "SEEDED POSTGRESQL ACCOUNTS:"}</span>
-              <span style={{ color: "#0284c7" }}>Pass: 123456</span>
+              <span>{isVi ? "TÀI KHOẢN MẪU (DEMO MODE):" : "DEMO ACCOUNTS:"}</span>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "6px" }}>
               {[
@@ -417,6 +417,7 @@ export default function LoginPage({
               ))}
             </div>
           </div>
+          )}
 
           {/* Thông báo lỗi nếu đăng nhập sai */}
           {errorMessage && (
@@ -462,12 +463,15 @@ export default function LoginPage({
           <form onSubmit={handleSubmit}>
             {/* Trường Tên đăng nhập / Email */}
             <div style={{ marginBottom: "16px" }}>
-              <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#64748b", textTransform: "uppercase", marginBottom: "6px" }}>
+              <label htmlFor="login-identifier" style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#64748b", textTransform: "uppercase", marginBottom: "6px" }}>
                 <Icon name="fa-solid fa-user" size={15} style={{ marginRight: "6px", color: "#0284c7" }} />
                 {isVi ? "Tên Đăng Nhập / Email" : "Username or Email"}
               </label>
               <input
+                id="login-identifier"
+                name="identifier"
                 type="text"
+                autoComplete="username"
                 value={identifier}
                 required
                 placeholder={isVi ? "Tên đăng nhập hoặc email doanh nghiệp..." : "Username or corporate email..."}
@@ -490,12 +494,15 @@ export default function LoginPage({
 
             {/* Trường Mật khẩu */}
             <div style={{ marginBottom: "18px" }}>
-              <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#64748b", textTransform: "uppercase", marginBottom: "6px" }}>
+              <label htmlFor="login-password" style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#64748b", textTransform: "uppercase", marginBottom: "6px" }}>
                 <Icon name="fa-solid fa-lock" size={15} style={{ marginRight: "6px", color: "#0284c7" }} />
                 {isVi ? "Mật khẩu bảo mật" : "Password"}
               </label>
               <input
+                id="login-password"
+                name="password"
                 type="password"
+                autoComplete="current-password"
                 value={password}
                 required
                 onChange={(e) => setPassword(e.target.value)}
@@ -576,36 +583,10 @@ export default function LoginPage({
               )}
             </button>
 
-            {/* Đăng nhập qua SSO Doanh nghiệp */}
-            <button
-              type="button"
-              onClick={handleSubmit}
-              style={{
-                width: "100%",
-                padding: "10px",
-                background: "#ffffff",
-                color: "#334155",
-                border: "1.5px solid #cbd5e1",
-                borderRadius: "6px",
-                fontSize: "12.5px",
-                fontWeight: "600",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "8px",
-                transition: "all 0.15s ease"
-              }}
-              onMouseEnter={(e) => e.currentTarget.style.borderColor = "#94a3b8"}
-              onMouseLeave={(e) => e.currentTarget.style.borderColor = "#cbd5e1"}
-            >
-              <Icon name="fa-brands fa-microsoft" size={15} style={{ color: "#00a4ef", fontSize: "13px" }} />
-              <span>{isVi ? "Đăng nhập với Microsoft Entra ID / SSO" : "Sign in with Microsoft Entra ID / SSO"}</span>
-            </button>
           </form>
 
           {/* ============================================================ */}
-          {/* HUY HIỆU BẢO MẬT & CHUẨN TUÂN THỦ DOANH NGHIỆP              */}
+          {/* HUY HIỆU BẢO MẬT TRIỂN KHAI THỰC TẾ                         */}
           {/* ============================================================ */}
           <div style={{
             marginTop: "28px",
@@ -626,24 +607,24 @@ export default function LoginPage({
             }}>
               <span style={{ display: "flex", alignItems: "center", gap: "5px" }}>
                 <Icon name="fa-solid fa-lock" size={15} style={{ color: "#10b981", fontSize: "10px" }} />
-                TLS 1.3 · 256-Bit
+                JWT · HS256
               </span>
               <span>•</span>
               <span style={{ display: "flex", alignItems: "center", gap: "5px" }}>
                 <Icon name="fa-solid fa-shield-check" size={15} style={{ color: "#0284c7", fontSize: "10px" }} />
-                SOC2 Type II
+                2D Granular RBAC
               </span>
               <span>•</span>
               <span style={{ display: "flex", alignItems: "center", gap: "5px" }}>
-                <Icon name="fa-solid fa-certificate" size={15} style={{ color: "#8b5cf6", fontSize: "10px" }} />
-                ISO/IEC 27001
+                <Icon name="fa-solid fa-server" size={15} style={{ color: "#8b5cf6", fontSize: "10px" }} />
+                On-Premise Ollama
               </span>
             </div>
 
             <div style={{ fontSize: "10.5px", color: "#94a3b8", textAlign: "center" }}>
               {isVi
-                ? "Bảo vệ bởi kiến trúc Zero-Trust & Phân quyền RBAC độc lập."
-                : "Protected by Zero-Trust architecture & department-isolated RBAC."}
+                ? "Bảo vệ bởi Single Active Session (JTI), Email OTP & Phân quyền RBAC theo phòng ban."
+                : "Protected by Single Active Session (JTI), Email OTP & department-isolated RBAC."}
             </div>
           </div>
         </div>

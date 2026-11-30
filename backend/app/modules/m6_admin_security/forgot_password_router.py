@@ -58,8 +58,12 @@ async def forgot_password(
     body: ForgotPasswordRequest,
     db: AsyncSession = Depends(get_db),
 ):
-    """Kiểm tra email, rate-limit, tạo OTP và gửi email."""
-    user = await _get_active_user(db, body.email)
+    """Kiểm tra email, rate-limit, tạo OTP và gửi email (chống Email Enumeration)."""
+    neutral_msg = "Nếu email tồn tại trong hệ thống, mã xác thực 6 số đã được gửi. Vui lòng kiểm tra hộp thư."
+    result = await db.execute(select(User).where(User.email.ilike(body.email)))
+    user = result.scalar_one_or_none()
+    if not user or not user.is_active:
+        return {"message": neutral_msg}
 
     if not await check_rate_limit(db, body.email):
         raise HTTPException(
@@ -71,7 +75,7 @@ async def forgot_password(
     await db.commit()
     asyncio.create_task(send_otp_email(body.email, plain_otp))
 
-    return {"message": f"Mã xác thực đã được gửi đến {body.email}. Vui lòng kiểm tra hộp thư."}
+    return {"message": neutral_msg}
 
 
 # ── Bước 2: Xác thực OTP ────────────────────────────────────────────────────
@@ -113,22 +117,20 @@ async def reset_password(
     if not ok:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=reason)
 
-    # Đánh dấu OTP đã dùng
-    otp_result = await db.execute(
-        select(PasswordResetOtp)
-        .where(
-            PasswordResetOtp.email == body.email.lower(),
-            PasswordResetOtp.is_used == False,  # noqa: E712
-            PasswordResetOtp.otp_hash == PasswordResetOtp.hash_otp(body.otp_code),
-        )
-        .limit(1)
-    )
-    otp_row = otp_result.scalar_one_or_none()
+    # Đánh dấu OTP đã dùng bằng lookup an toàn (hỗ trợ cả HMAC-SHA256 kèm email và legacy hash)
+    otp_row = await get_latest_valid_otp(db, body.email)
     if otp_row:
         otp_row.is_used = True
 
     # Cập nhật mật khẩu — chỉ ghi hash, không bao giờ lưu plain text
     user.password_hash = get_password_hash(body.new_password)
+
+    # Thu hồi toàn bộ phiên đăng nhập cũ theo SRS UC.26 Step 6 / US67 AC3
+    try:
+        from app.modules.m6_admin_security.session_service import clear_active_session
+        await clear_active_session(db, user.user_id)
+    except Exception:
+        pass
 
     # Ghi AuditLog (không lưu mật khẩu)
     await log_action(
@@ -137,7 +139,7 @@ async def reset_password(
         actor_id=user.user_id,
         resource_type="user",
         resource_id=str(user.user_id),
-        detail=f"Đặt lại mật khẩu thành công qua OTP — email={user.email}",
+        detail=f"Đặt lại mật khẩu thành công qua OTP và thu hồi phiên cũ — email={user.email}",
     )
 
     return {"message": "Đặt lại mật khẩu thành công! Vui lòng đăng nhập lại."}

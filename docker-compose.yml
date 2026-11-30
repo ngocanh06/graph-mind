@@ -10,7 +10,7 @@ services:
       - "7474:7474"
       - "7687:7687"
     environment:
-      - NEO4J_AUTH=neo4j/graphmind_secret
+      - NEO4J_AUTH=${NEO4J_AUTH:-neo4j/change_me_in_env}
       - NEO4J_apoc_export_file_enabled=true
       - NEO4J_apoc_import_file_enabled=true
       - NEO4J_apoc_import_file_use__neo4j__config=true
@@ -57,16 +57,16 @@ services:
       - WATCH_ROOT=/data
       - CENTRAL_STORAGE_DIR=/data
       - NEO4J_URI=bolt://neo4j:7687
-      - NEO4J_USER=neo4j
-      - NEO4J_PASSWORD=graphmind_secret
+      - NEO4J_USER=${NEO4J_USER:-neo4j}
+      - NEO4J_PASSWORD=${NEO4J_PASSWORD:-change_me_in_env}
       - QDRANT_HOST=qdrant
       - QDRANT_PORT=6333
       - QDRANT_COLLECTION_NAME=cuad_contracts
-      - POSTGRES_SERVER=host.docker.internal
-      - AEGIS_AGENT_API_KEY=dev-agent-key
+      - POSTGRES_SERVER=${POSTGRES_SERVER:-host.docker.internal}
+      - AEGIS_AGENT_API_KEY=${AEGIS_AGENT_API_KEY:-change_me_in_env}
       - PYTHONUNBUFFERED=1
     volumes:
-      - D:/data:/data
+      - ${DATA_DIR:-./data}:/data
     depends_on:
       neo4j:
         condition: service_healthy
@@ -108,11 +108,11 @@ services:
       - WATCH_ROOT=/data
       - AEGIS_BACKEND_URL=http://backend:5000
       - AEGIS_BACKEND_FALLBACK_URL=http://host.docker.internal:5000
-      - AEGIS_AGENT_API_KEY=dev-agent-key
-      - AGENT_API_KEY=dev-agent-key
+      - AEGIS_AGENT_API_KEY=${AEGIS_AGENT_API_KEY:-change_me_in_env}
+      - AGENT_API_KEY=${AEGIS_AGENT_API_KEY:-change_me_in_env}
       - PYTHONUNBUFFERED=1
     volumes:
-      - D:/data:/data
+      - ${DATA_DIR:-./data}:/data
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

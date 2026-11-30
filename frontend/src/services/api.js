@@ -3,7 +3,11 @@
  * Communicates with Python FastAPI backend (port 5000) with offline fallback
  */
 
-export const API_BASE = "http://127.0.0.1:5000/api";
+export const API_ORIGIN = (
+  (typeof import.meta !== "undefined" && import.meta.env?.VITE_API_BASE) ||
+  "http://127.0.0.1:5000"
+).replace(/\/+$/, "");
+export const API_BASE = `${API_ORIGIN}/api`;
 
 export function triggerConcurrentLoginKicked(message) {
   const kickMsg = message || "Tài khoản của bạn vừa được đăng nhập từ một thiết bị hoặc trình duyệt khác. Bạn đã được tự động đăng xuất để bảo vệ dữ liệu.";
@@ -34,16 +38,20 @@ export async function fetchHealth() {
 }
 
 export async function fetchSignals() {
+  const token = typeof localStorage !== "undefined" ? localStorage.getItem("aegis_token") : null;
+  if (!token) return null;
   try {
-    const res = await fetch(`${API_BASE}/signals`);
+    const res = await fetch(`${API_BASE}/signals`, { headers: getAuthHeaders() });
     if (res.ok) return await res.json();
   } catch (e) { }
   return null;
 }
 
 export async function fetchEntities() {
+  const token = typeof localStorage !== "undefined" ? localStorage.getItem("aegis_token") : null;
+  if (!token) return null;
   try {
-    const res = await fetch(`${API_BASE}/graph/entities`);
+    const res = await fetch(`${API_BASE}/graph/entities`, { headers: getAuthHeaders() });
     if (res.ok) return await res.json();
   } catch (e) { }
   return null;
@@ -704,10 +712,10 @@ export async function fetchRiskAlerts(roleOrUser = "standard", dept = "Kinh doan
     const headers = getAuthHeaders(isUserObj ? roleOrUser : null);
 
     const sp = new URLSearchParams({ role: userRole, dept: userDept });
-    const res = await fetch(`${API_BASE}/risk/alerts?${sp.toString()}`, { headers });
+    const res = await fetch(`${API_BASE}/dashboard/risk-alerts?${sp.toString()}`, { headers });
     if (res.ok) return await res.json();
 
-    const resFallback = await fetch(`${API_BASE}/dashboard/risk-alerts?${sp.toString()}`, { headers });
+    const resFallback = await fetch(`${API_BASE}/risk/alerts?${sp.toString()}`, { headers });
     if (resFallback.ok) return await resFallback.json();
   } catch (e) {
     console.warn("[Risk] fetchRiskAlerts error:", e);
@@ -721,7 +729,7 @@ export async function fetchRiskAlerts(roleOrUser = "standard", dept = "Kinh doan
 
 export async function fetchWatcherSyncStatus() {
   try {
-    const res = await fetch(`http://127.0.0.1:5000/api/v1/sync/file-watcher/status`);
+    const res = await fetch(`${API_ORIGIN}/api/v1/sync/file-watcher/status`);
     if (res.ok) return await res.json();
   } catch (e) {
     console.warn("[Watcher] fetchWatcherSyncStatus error:", e);
@@ -746,7 +754,7 @@ export async function triggerMockWatcherDrop(fileName = "HD_CungCap_ThietBi_2026
     formData.append("department", department);
     formData.append("file_name", fileName);
 
-    const res = await fetch(`http://127.0.0.1:5000/api/v1/sync/file-watcher`, {
+    const res = await fetch(`${API_ORIGIN}/api/v1/sync/file-watcher`, {
       method: "POST",
       headers: {
         "Authorization": "Bearer dev-agent-key"
@@ -1004,7 +1012,7 @@ export async function deleteSop(sopId, currentUser = null) {
 
 export async function fetchGoogleConnectorStatus() {
   try {
-    const res = await fetch(`http://127.0.0.1:5000/api/v1/connectors/google/status`);
+    const res = await fetch(`${API_ORIGIN}/api/v1/connectors/google/status`);
     if (res.ok) return await res.json();
   } catch (e) {
     console.warn("[GoogleConnector] fetchGoogleConnectorStatus error:", e);
@@ -1014,7 +1022,7 @@ export async function fetchGoogleConnectorStatus() {
 
 export async function fetchGoogleAuthUrl() {
   try {
-    const res = await fetch(`http://127.0.0.1:5000/api/v1/connectors/google/auth-url`);
+    const res = await fetch(`${API_ORIGIN}/api/v1/connectors/google/auth-url`);
     if (res.ok) return await res.json();
   } catch (e) {
     console.warn("[GoogleConnector] fetchGoogleAuthUrl error:", e);

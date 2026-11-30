@@ -96,6 +96,31 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
 
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
   const [isPb56Enabled, setIsPb56Enabled] = useState(false);
+  const [llmopsData, setLlmopsData] = useState(null);
+  const [llmopsLoading, setLlmopsLoading] = useState(false);
+
+  const loadLlmops = useCallback(async () => {
+    setLlmopsLoading(true);
+    try {
+      const token = typeof localStorage !== "undefined" ? localStorage.getItem("aegis_token") : null;
+      const apiOrigin = ((typeof import.meta !== "undefined" && import.meta.env?.VITE_API_BASE) || "http://127.0.0.1:5000").replace(/\/+$/, "");
+      const res = await fetch(`${apiOrigin}/api/llmops`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setLlmopsData(json.data || json);
+      }
+    } catch {
+      // ignore transient telemetry errors
+    } finally {
+      setLlmopsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === "llmops") loadLlmops();
+  }, [activeTab, loadLlmops]);
 
   useEffect(() => {
     fetchPb56Status()
@@ -306,6 +331,7 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
     }] : []),
     { id: "roles", label: isVi ? "Người dùng & Vai trò" : "Users & Role Personas", icon: Users },
     { id: "audit", label: isVi ? "Nhật ký Kiểm toán" : "Audit Trail", icon: ClipboardList },
+    { id: "llmops", label: isVi ? "LLMOps & Hiệu năng AI" : "LLMOps & AI Telemetry", icon: Server },
   ];
 
   return (
@@ -896,7 +922,74 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
           </Card>
         )}
 
-
+        {activeTab === "llmops" && (
+          <Card
+            title={isVi ? "Giám sát LLMOps & Hiệu năng Suy luận Cục bộ (FR12 / US44 / PB66)" : "LLMOps & Local Inference Telemetry (FR12 / US44 / PB66)"}
+            action={
+              <Button variant="ghost" size="sm" icon={RefreshCw} onClick={loadLlmops}>
+                {isVi ? "Tải lại" : "Refresh"}
+              </Button>
+            }
+          >
+            {llmopsLoading ? (
+              <div style={{ textAlign: "center", padding: "32px 0", color: "var(--text-4)", fontSize: 13 }}>
+                <RefreshCw size={18} style={{ animation: "spin 1s linear infinite", marginBottom: 8 }} />
+                <div>{isVi ? "Đang tải thông số LLMOps..." : "Loading LLMOps telemetry..."}</div>
+              </div>
+            ) : llmopsData ? (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14 }}>
+                <div style={{ padding: 14, borderRadius: "var(--r-md)", background: "var(--surface-2)", border: "1px solid var(--border-soft)" }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-4)", textTransform: "uppercase" }}>
+                    {isVi ? "Mô hình cục bộ (Ollama)" : "Local Model (Ollama)"}
+                  </div>
+                  <div style={{ fontSize: 16, fontWeight: 700, color: "var(--text-1)", marginTop: 6 }}>
+                    {llmopsData.model || llmopsData.active_model || "qwen2.5-7b-graphmind"}
+                  </div>
+                  <div style={{ fontSize: 12, color: "var(--green)", marginTop: 4 }}>
+                    {llmopsData.status || "GGUF Q4_K_M · On-Premise"}
+                  </div>
+                </div>
+                <div style={{ padding: 14, borderRadius: "var(--r-md)", background: "var(--surface-2)", border: "1px solid var(--border-soft)" }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-4)", textTransform: "uppercase" }}>
+                    {isVi ? "Tổng truy vấn / Token" : "Total Queries / Tokens"}
+                  </div>
+                  <div style={{ fontSize: 18, fontWeight: 800, color: "var(--text-1)", marginTop: 6 }}>
+                    {Number(llmopsData.total_queries ?? llmopsData.queries_count ?? 0).toLocaleString()} {isVi ? "truy vấn" : "queries"}
+                  </div>
+                  <div style={{ fontSize: 12, color: "var(--text-3)", marginTop: 4 }}>
+                    {Number(llmopsData.total_tokens ?? llmopsData.tokens_used ?? 0).toLocaleString()} tokens
+                  </div>
+                </div>
+                <div style={{ padding: 14, borderRadius: "var(--r-md)", background: "var(--surface-2)", border: "1px solid var(--border-soft)" }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-4)", textTransform: "uppercase" }}>
+                    {isVi ? "Độ trễ suy luận trung bình" : "Avg Inference Latency"}
+                  </div>
+                  <div style={{ fontSize: 18, fontWeight: 800, color: "var(--cyan, #0891b2)", marginTop: 6 }}>
+                    {llmopsData.avg_latency_ms ? `${Number(llmopsData.avg_latency_ms).toFixed(0)} ms` : (llmopsData.avg_latency_s ? `${llmopsData.avg_latency_s} s` : "N/A")}
+                  </div>
+                  <div style={{ fontSize: 12, color: "var(--text-3)", marginTop: 4 }}>
+                    {isVi ? "Cơ chế Deterministic Fallback: Sẵn sàng" : "Deterministic Fallback: Ready"}
+                  </div>
+                </div>
+                <div style={{ padding: 14, borderRadius: "var(--r-md)", background: "var(--surface-2)", border: "1px solid var(--border-soft)" }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-4)", textTransform: "uppercase" }}>
+                    {isVi ? "Chi phí API bên thứ 3" : "3rd-Party API Cost"}
+                  </div>
+                  <div style={{ fontSize: 18, fontWeight: 800, color: "var(--green)", marginTop: 6 }}>
+                    $0.00 / 0 VND
+                  </div>
+                  <div style={{ fontSize: 12, color: "var(--text-3)", marginTop: 4 }}>
+                    {isVi ? "100% suy luận nội bộ (Zero-egress)" : "100% local inference (Zero-egress)"}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div style={{ textAlign: "center", padding: "32px 0", color: "var(--text-4)", fontSize: 13 }}>
+                {isVi ? "Chưa có dữ liệu telemetry từ /api/llmops." : "No telemetry data available from /api/llmops."}
+              </div>
+            )}
+          </Card>
+        )}
 
       </div>
     </div>

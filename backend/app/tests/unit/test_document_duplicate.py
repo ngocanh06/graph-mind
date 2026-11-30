@@ -16,9 +16,12 @@ async def test_duplicate_check_brand_new_file():
 @pytest.mark.asyncio
 async def test_duplicate_check_existing_name():
     """Verify that uploading a file with an already existing name is rejected."""
+    from unittest.mock import patch
     existing_name = "Purchasing_PurchaseOrderDetail.csv"
     dummy_content = b"Some brand new content"
-    is_dup, reason = await check_document_duplicate(existing_name, dummy_content)
+    fake_files = [{"name": existing_name, "dept_key": "sales", "storage_path": f"/data/sales/{existing_name}"}]
+    with patch("app.core.central_storage.list_central_storage_files", return_value=fake_files):
+        is_dup, reason = await check_document_duplicate(existing_name, dummy_content)
     assert is_dup is True
     assert "đã tồn tại" in reason
     assert existing_name in reason

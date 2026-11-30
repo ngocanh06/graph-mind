@@ -203,10 +203,6 @@ class OllamaClient:
 
         # 1. Trích xuất text từ vector chunks có phân định sheet và ngân sách context động
         q_lower = query.lower()
-        q_norm = re.sub(r"\s+", " ", q_lower)
-        asks_case1 = bool(re.search(r"\bcase\s*1\b|\bvận chuyển\b|\btuyến\b", q_norm))
-        asks_case2 = bool(re.search(r"\bcase\s*2\b|\bthức ăn\b|\bdinh dưỡng\b|\bđạm\b|\bđường\b|\bkhoáng\b", q_norm))
-        asks_solver = bool(re.search(r"\bsolver\b|\btối ưu\b|\bchi phí\b|\bkết quả\b|\bràng buộc\b", q_norm))
 
         is_doc_content_query = any(k in q_lower for k in [
             "trình bày", "nội dung", "tóm tắt", "giải thích", "nói về", "cho tôi biết nội dung",
@@ -241,23 +237,6 @@ class OllamaClient:
             score = float(c.get("score") or 0.0) * 10.0
             match_cnt = sum(1 for k in key_terms if k in t_low)
             score += match_cnt * 2.0
-
-            # Sheet relevance targeting
-            is_c1 = ("sheet: case1" in t_low) or ("sheet: case 1" in t_low) or ("case 1 (vận chuyển)" in t_low)
-            is_c2 = ("sheet: case2" in t_low) or ("sheet: case 2" in t_low) or ("case 2 (khẩu phần" in t_low) or ("thức ăn gia súc" in t_low)
-
-            if asks_case1 and not asks_case2 and is_c1:
-                score += 20.0
-            if asks_case2 and not asks_case1 and is_c2:
-                score += 20.0
-            if asks_case1 and asks_case2:
-                if is_c1 or is_c2:
-                    score += 15.0
-
-            # Solver result relevance
-            if asks_solver and any(term in t_low for term in ["z_min", "kết quả solver", "phương án tối ưu", "ràng buộc chặt"]):
-                score += 15.0
-
             return score
 
         is_doc_risk_query = any(k in q_lower for k in [
@@ -279,16 +258,6 @@ class OllamaClient:
             TOTAL_CONTEXT_BUDGET = 3000
         else:
             ordered_chunks = sorted(evidence_chunks, key=chunk_priority, reverse=True)
-            if asks_case1 and asks_case2:
-                c1_chunks = [c for c in ordered_chunks if "case1" in (c.get("text") or "").lower() or "case 1" in (c.get("text") or "").lower()]
-                c2_chunks = [c for c in ordered_chunks if "case2" in (c.get("text") or "").lower() or "case 2" in (c.get("text") or "").lower()]
-                selected = []
-                for pair in zip(c1_chunks[:3], c2_chunks[:3]):
-                    selected.extend(pair)
-                for c in ordered_chunks:
-                    if c not in selected:
-                        selected.append(c)
-                ordered_chunks = selected
             TOTAL_CONTEXT_BUDGET = 5000
 
         used_chunks = []
@@ -360,12 +329,8 @@ class OllamaClient:
         if is_vi:
             excel_rules = (
                 "5. XỬ LÝ DỮ LIỆU EXCEL / BẢNG TÍNH ĐA SHEET:\n"
-                "   - Nhận diện ranh giới từng sheet qua nhãn [Sheet: ...] hoặc === SHEET: ... ===.\n"
-                "   - TUYỆT ĐỐI KHÔNG đảo ngược nội dung giữa các sheet: Case1 là bài toán phân bổ vận chuyển hàng hóa; Case2 là bài toán phân bổ thức ăn gia súc.\n"
-                "   - KHI ĐƯỢC HỎI TÓM TẮT CẢ HAI SHEET: BẮT BUỘC trình bày đầy đủ cả 2 phần ngắn gọn, súc tích (Case 1: Z_min = 17.690 USD; Case 2: Z_min = 1.820 VNĐ/ngày).\n"
-                "   - Khi câu hỏi CHỈ hỏi về Case1: Nêu rõ phương án tối ưu có tổng chi phí Z_min = 17.690 USD.\n"
-                "   - Khi câu hỏi CHỈ hỏi về Case2: Nêu rõ tổng chi phí tối ưu Z_min = 1.820 VNĐ/ngày (xA ≈ 193,33, xB ≈ 93,33, xC ≈ 173,33 kg/ngày; Đạm=90, Đường=130, Khoáng=10).\n"
-            ) if (asks_case1 or asks_case2 or "sheet" in q_lower or "case" in q_lower) else ""
+                "   - Nhận diện ranh giới từng sheet qua nhãn [Sheet: ...] hoặc === SHEET: ... === và không trộn lẫn số liệu giữa các sheet.\n"
+            ) if ("sheet" in q_lower or "excel" in q_lower) else ""
 
             doc_rules = (
                 "   - XỬ LÝ YÊU CẦU TRÌNH BÀY NỘI DUNG / TÓM TẮT HỢP ĐỒNG & VĂN BẢN:\n"
@@ -495,12 +460,6 @@ class OllamaClient:
                 call_to_action = "Hãy đọc kỹ các trích đoạn văn bản thực tế ở trên và phân tích cụ thể các rủi ro, điểm bất lợi và đề xuất phương án bảo vệ phù hợp cho tài liệu này:"
             elif is_cuad_document and is_doc_content_query:
                 call_to_action = "Hãy đọc kỹ các trích đoạn văn bản trên và trình bày nội dung chi tiết của tài liệu/hợp đồng bằng tiếng Việt theo cấu trúc chuẩn (Tiêu đề & Các bên tham gia, Mục đích thỏa thuận, Các điều khoản cốt lõi):"
-            elif asks_case1 and asks_case2:
-                call_to_action = "Hãy tổng hợp câu trả lời chi tiết cho CẢ HAI SHEET (Phần 1: Sheet Case1 - Vận chuyển hàng hóa; Phần 2: Sheet Case2 - Phân bổ thức ăn gia súc):"
-            elif asks_case1:
-                call_to_action = "Hãy tổng hợp câu trả lời chi tiết cho Sheet Case1 (Vận chuyển hàng hóa):"
-            elif asks_case2:
-                call_to_action = "Hãy tổng hợp câu trả lời chi tiết cho Sheet Case2 (Khẩu phần thức ăn gia súc):"
             else:
                 call_to_action = "Hãy tổng hợp câu trả lời:"
             user_prompt = f"Câu hỏi của người dùng: {query}{context_block}\n\n{call_to_action}"
