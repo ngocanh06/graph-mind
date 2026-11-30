@@ -1266,28 +1266,40 @@ async def ask_copilot(
                 target_dept = doc_matches[0].get("dept")
 
         # B. Exact ID or Document Name directly in current query (skip partial token matching for pure ERP queries)
-        if not active_target_doc and any(k in q_lower for k in ["story point", "story points", "traceability", "ma trận", "ma tran", "srs", "fr1", "fr2", "fr3", "backlog"]):
-            doc_matches = neo4j_client.run_cypher("""
+        for _kw_group, _cypher in (
+            (
+                ("story point", "story points", "traceability", "ma trận", "ma tran", "srs", "fr1", "fr2", "fr3", "backlog"),
+                """
                 MATCH (d:Document)
                 WHERE toLower(d.name) CONTAINS 'traceability' OR toLower(d.name) CONTAINS 'srs'
-                RETURN d.name as name, d.id as id
+                OPTIONAL MATCH (d)-[:BELONGS_TO_DEPT]->(dept:Department)
+                RETURN d.name as name, d.id as id, coalesce(dept.name, d.department, 'unknown') as dept, coalesce(d.classification, 'INTERNAL') as classification
                 ORDER BY CASE WHEN toLower(d.name) CONTAINS 'traceability' THEN 1 ELSE 2 END
                 LIMIT 1
-            """)
-            if doc_matches:
-                active_target_doc = doc_matches[0]["name"]
-                target_doc_id = doc_matches[0]["id"]
-
-        if not active_target_doc and any(k in q_lower for k in ["case marketing", "marketing.docx", "bài toán marketing", "bai toan marketing", "công ty t.a.m", "cong ty t.a.m"]):
-            doc_matches = neo4j_client.run_cypher("""
+                """,
+            ),
+            (
+                ("case marketing", "marketing.docx", "bài toán marketing", "bai toan marketing", "công ty t.a.m", "cong ty t.a.m"),
+                """
                 MATCH (d:Document)
                 WHERE toLower(d.name) CONTAINS 'marketing'
-                RETURN d.name as name, d.id as id
+                OPTIONAL MATCH (d)-[:BELONGS_TO_DEPT]->(dept:Department)
+                RETURN d.name as name, d.id as id, coalesce(dept.name, d.department, 'unknown') as dept, coalesce(d.classification, 'INTERNAL') as classification
                 LIMIT 1
-            """)
-            if doc_matches:
-                active_target_doc = doc_matches[0]["name"]
-                target_doc_id = doc_matches[0]["id"]
+                """,
+            ),
+        ):
+            if not active_target_doc and any(k in q_lower for k in _kw_group):
+                doc_matches = neo4j_client.run_cypher(_cypher)
+                if doc_matches and acl_filter.matches_payload({
+                    "id": doc_matches[0].get("id"),
+                    "name": doc_matches[0].get("name"),
+                    "department": doc_matches[0].get("dept"),
+                    "classification": doc_matches[0].get("classification"),
+                }):
+                    active_target_doc = doc_matches[0]["name"]
+                    target_doc_id = doc_matches[0]["id"]
+                    target_dept = doc_matches[0].get("dept")
 
         if not active_target_doc and (is_doc_repo_query or not is_business_semantic_query or any(ext in q_lower for ext in [".pdf", ".docx", ".xlsx", ".txt", ".csv"])):
             doc_matches = neo4j_client.run_cypher("""

@@ -73,9 +73,6 @@ def synthesize_document_overview(
             clean_f = f.strip().strip(",")
             if clean_f not in parties and len(parties) < 3:
                 parties.append(clean_f)
-            clean_f = f.strip().strip(",")
-            if clean_f not in parties and len(parties) < 3:
-                parties.append(clean_f)
 
     # 4. Purpose & Recitals
     purpose = ""
