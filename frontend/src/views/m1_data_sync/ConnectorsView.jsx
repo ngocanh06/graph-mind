@@ -42,7 +42,8 @@ const Settings = makeFa("fa-solid fa-gear");
 const X = makeFa("fa-solid fa-xmark");
 const Globe = makeFa("fa-solid fa-globe");
 const Lock = makeFa("fa-solid fa-lock");
-import { PageHeader, Card, Badge, Button } from "../../components/ui";
+import { PageHeader, Card, Badge, Button, Tabs } from "../../components/ui";
+import WorkstationsPanel from "./pb56_workstations/WorkstationsPanel";
 import {
   fetchWatcherSyncStatus,
   triggerMockWatcherDrop,
@@ -56,6 +57,7 @@ import {
 
 export default function ConnectorsView({ t = {}, lang = "vi" }) {
   const isVi = lang === "vi";
+  const [mainTab, setMainTab] = useState("connectors");
   const [syncingId, setSyncingId] = useState(null);
   const [toastMsg, setToastMsg] = useState("");
   const [watcherStatus, setWatcherStatus] = useState(null);

@@ -42,7 +42,7 @@ export default function WorkstationsPanel({ lang = "vi", showToast = () => {} })
     hostname: "",
     ip_address: "",
     os_info: "Windows 11 Pro 64-bit",
-    monitored_folder: "D:/AEGIS_Data/Sales_Contracts",
+    monitored_folder: "D:/AEGIS_Data/Sales_DaNang_Contracts",
     sync_mode: "realtime",
     schedule_type: "15m",
     shift_end_time: "17:30",
@@ -340,7 +340,7 @@ export default function WorkstationsPanel({ lang = "vi", showToast = () => {} })
 
       {/* ── MAIN WORKSTATIONS TABLE CARD ─────────────────────────────────── */}
       <Card
-        title={isVi ? "Danh mục Máy trạm & Đại lý Biên AEGIS" : "AEGIS Workstations & Edge Agents"}
+        title={isVi ? "Danh mục Máy trạm AEGIS" : "AEGIS Workstations"}
         subtitle={isVi ? "Giám sát thời gian thực, điều khiển chế độ đồng bộ và kiểm toán tệp" : "Realtime monitoring, sync mode control & audit metrics"}
         icon={Server}
         actions={
@@ -658,7 +658,7 @@ export default function WorkstationsPanel({ lang = "vi", showToast = () => {} })
           }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
               <span style={{ fontWeight: 700, fontSize: 16, color: "var(--text-1)" }}>
-                {isVi ? "Đăng ký Máy trạm / AEGIS Agent Mới" : "Register New Workstation Agent"}
+                {isVi ? "Đăng ký Máy trạm Mới" : "Register New Workstation"}
               </span>
               <button
                 onClick={() => setShowRegisterModal(false)}
@@ -675,7 +675,7 @@ export default function WorkstationsPanel({ lang = "vi", showToast = () => {} })
                 </label>
                 <input
                   type="text"
-                  placeholder="Ví dụ: WS-SALES-HN02"
+                  placeholder="Ví dụ: WS-SALES-DNG02"
                   value={registerForm.id}
                   onChange={(e) => setRegisterForm({ ...registerForm, id: e.target.value })}
                   required

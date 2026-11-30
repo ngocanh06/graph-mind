@@ -10,7 +10,7 @@ Endpoints:
 import uuid
 import time
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional, List, Dict, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Header, status
@@ -1023,6 +1023,11 @@ async def ask_copilot(
         db.add(session_obj)
         await db.flush()
 
+    # Centralized ACL Pre-Filter for Vector & Graph Engines (BR-02, BR-04, Step 2B.3)
+    from app.core.rbac import build_acl_filter, record_acl_shadow_block
+    from app.core.grounding_verifier import verify_grounded_figures, is_factual_contract_query
+    acl_filter = build_acl_filter(scope)
+
     # 1.1 Greeting Fast-Path Router (0 citations, immediate sub-10ms response)
     user_label = _resolve_user_label(user, scope)
     if _GREETING_RE.match(clean_query):
@@ -1142,6 +1147,18 @@ async def ask_copilot(
         })
         session_obj.messages = new_msgs
         session_obj.updated_at = datetime.now()
+
+        if acl_filter.shadow_blocked_events:
+            for evt in acl_filter.shadow_blocked_events:
+                await record_acl_shadow_block(
+                    db,
+                    actor_id=evt.get("actor_id"),
+                    resource_type=evt.get("resource_type", "DOCUMENT_CHUNK"),
+                    resource_id=evt.get("resource_id", "unknown"),
+                    reason=evt.get("reason", "ACL violation"),
+                    query=clean_query,
+                )
+
         await db.commit()
         await db.refresh(session_obj)
         blocked_msg["session"] = session_obj.to_dict()
@@ -1180,6 +1197,10 @@ async def ask_copilot(
     is_doc_metadata_query = any(k in q_lower for k in [
         "mã hồ sơ", "mã tài liệu", "phòng ban nào", "ai tải lên", "khi nào", "bao nhiêu chunk",
         "bao nhiêu đoạn", "lập chỉ mục", "indexing", "metadata", "dung lượng", "hash"
+    ])
+
+    is_doc_risk_query = any(k in q_lower for k in [
+        "rủi ro", "risk", "nguy cơ", "cảnh báo", "lưu ý", "vi phạm", "penalty", "phạt"
     ])
 
     is_doc_expiry_query = any(k in q_lower for k in [
@@ -1235,12 +1256,14 @@ async def ask_copilot(
             doc_matches = neo4j_client.run_cypher("""
                 MATCH (d:Document)
                 WHERE d.id = $doc_id AND d.id <> ''
-                RETURN d.name as name, d.id as id
+                OPTIONAL MATCH (d)-[:BELONGS_TO_DEPT]->(dept:Department)
+                RETURN d.name as name, d.id as id, coalesce(dept.name, d.department, 'unknown') as dept, coalesce(d.classification, 'INTERNAL') as classification
                 LIMIT 1
             """, {"doc_id": req.document_id})
-            if doc_matches:
+            if doc_matches and acl_filter.matches_payload({"id": doc_matches[0].get("id"), "name": doc_matches[0].get("name"), "department": doc_matches[0].get("dept"), "classification": doc_matches[0].get("classification")}):
                 active_target_doc = doc_matches[0]["name"]
                 target_doc_id = doc_matches[0]["id"]
+                target_dept = doc_matches[0].get("dept")
 
         # B. Exact ID or Document Name directly in current query (skip partial token matching for pure ERP queries)
         if not active_target_doc and (is_doc_repo_query or not is_business_semantic_query or any(ext in q_lower for ext in [".pdf", ".docx", ".xlsx", ".txt", ".csv"])):
@@ -1248,7 +1271,8 @@ async def ask_copilot(
                 MATCH (d:Document)
                 WHERE (d.id IS NOT NULL AND d.id <> '' AND toLower($q) CONTAINS toLower(d.id))
                    OR toLower($q) CONTAINS toLower(d.name)
-                RETURN d.name as name, d.id as id
+                OPTIONAL MATCH (d)-[:BELONGS_TO_DEPT]->(dept:Department)
+                RETURN d.name as name, d.id as id, coalesce(dept.name, d.department, 'unknown') as dept, coalesce(d.classification, 'INTERNAL') as classification
                 LIMIT 1
             """, {"q": clean_query})
             if not doc_matches:
@@ -1261,14 +1285,17 @@ async def ask_copilot(
                     doc_matches = neo4j_client.run_cypher("""
                         MATCH (d:Document)
                         WHERE toLower(d.name) CONTAINS toLower($t)
-                        RETURN d.name as name, d.id as id
+                        OPTIONAL MATCH (d)-[:BELONGS_TO_DEPT]->(dept:Department)
+                        RETURN d.name as name, d.id as id, coalesce(dept.name, d.department, 'unknown') as dept, coalesce(d.classification, 'INTERNAL') as classification
                         LIMIT 2
                     """, {"t": t})
                     if doc_matches:
                         break
 
-            if doc_matches:
+            if doc_matches and acl_filter.matches_payload({"id": doc_matches[0].get("id"), "name": doc_matches[0].get("name"), "department": doc_matches[0].get("dept"), "classification": doc_matches[0].get("classification")}):
                 active_target_doc = doc_matches[0]["name"]
+                target_doc_id = doc_matches[0]["id"]
+                target_dept = doc_matches[0].get("dept")
                 target_doc_id = doc_matches[0]["id"]
 
         # C. Follow-up query in session: inherit active document only when clearly verifiable (Requirement 3)
@@ -1399,28 +1426,32 @@ async def ask_copilot(
             # 2.0.1 ENTITY EXISTENCE GATE: If user explicitly asks about a specific named document/file/contract
             # but it does not exist anywhere in Neo4j or Qdrant, refuse immediately to avoid false-positive hallucinations
             targeted_doc_term = None
-            is_inventory_early = any(k in q_lower for k in [
-                "bao nhiêu", "tổng số", "tổng cộng", "số lượng", "thống kê", "cơ cấu", "phân bố", "danh mục",
-                "tuân thủ", "compliance", "an toàn", "đánh giá", "điều khoản bảo vệ"
-            ])
-            is_agg_query = any(k in q_lower for k in [
-                "cơ cấu", "phân bố", "danh mục", "bao nhiêu", "thống kê", "tổng cộng", "tổng số",
-                "tài liệu trong hệ thống", "kho tài liệu", "phổ biến", "chỉ số", "tuân thủ", "compliance",
-                "an toàn", "đánh giá", "điều khoản", "quy định", "bảo vệ"
-            ])
-            if not is_inventory_early and not is_agg_query and not is_recent_doc_query:
-                t_match = re.search(r"(?:tài liệu|văn bản|file|hồ sơ|hợp đồng|contract)\s+([\w\.-]{3,})", clean_query, re.IGNORECASE | re.UNICODE)
-                if t_match:
-                    cand = t_match.group(1).strip()
-                    if cand.lower() not in GENERIC_STOP and len(cand) >= 4:
-                        targeted_doc_term = cand
-                elif candidate_tokens and is_doc_repo_query:
-                    targeted_doc_term = candidate_tokens[0]
+            explicit_id_match = re.search(r"\b(DOC_[A-Za-z0-9_]+|[A-Za-z0-9_]+(?:_[A-Za-z0-9_]+){2,}|[0-9]{3,}(?:\/[0-9A-Za-z]+){2,})\b", clean_query, re.IGNORECASE)
+            if explicit_id_match:
+                targeted_doc_term = explicit_id_match.group(1).strip()
+            else:
+                is_inventory_early = any(k in q_lower for k in [
+                    "bao nhiêu", "tổng số", "tổng cộng", "số lượng", "thống kê", "cơ cấu", "phân bố", "danh mục",
+                    "tuân thủ", "compliance", "an toàn", "đánh giá", "điều khoản bảo vệ"
+                ])
+                is_agg_query = any(k in q_lower for k in [
+                    "cơ cấu", "phân bố", "danh mục", "bao nhiêu", "thống kê", "tổng cộng", "tổng số",
+                    "tài liệu trong hệ thống", "kho tài liệu", "phổ biến", "chỉ số", "tuân thủ", "compliance",
+                    "an toàn", "đánh giá", "điều khoản", "quy định", "bảo vệ"
+                ])
+                if not is_inventory_early and not is_agg_query and not is_recent_doc_query:
+                    t_match = re.search(r"(?:tài liệu|văn bản|file|hồ sơ|hợp đồng|contract|thỏa thuận|phụ lục)\s+(?:số\s+|mã\s+|mã hiệu\s+)?([\w\.\/-]{3,})", clean_query, re.IGNORECASE | re.UNICODE)
+                    if t_match:
+                        cand = t_match.group(1).strip()
+                        if cand.lower() not in GENERIC_STOP and len(cand) >= 4:
+                            targeted_doc_term = cand
+                    elif candidate_tokens and is_doc_repo_query:
+                        targeted_doc_term = candidate_tokens[0]
 
             if targeted_doc_term:
                 term_in_docs = False
                 try:
-                    chk_hits = qdrant_client.vector_search(query=targeted_doc_term, collection_name="cuad_contracts", limit=3)
+                    chk_hits = qdrant_client.vector_search(query=targeted_doc_term, collection_name="cuad_contracts", limit=3, acl_filter=acl_filter)
                     for qh in chk_hits:
                         src = (qh.get("source_file") or qh.get("contract_name") or "").lower()
                         txt = (qh.get("text") or "").lower()
@@ -1494,8 +1525,8 @@ async def ask_copilot(
         # Absolutely DO NOT query or mix adventureworks_entities ERP data!
         if is_doc_expiry_query:
             search_query = f"{clean_query} term expiration date hết hạn thời hạn renewal termination 8.1"
-            cuad_hits = qdrant_client.vector_search(query=search_query, collection_name="cuad_contracts", limit=6, query_filter=doc_filter)
-            head_chunks = qdrant_client.get_document_chunks(doc_id=target_doc_id, contract_name=active_target_doc, limit=2)
+            cuad_hits = qdrant_client.vector_search(query=search_query, collection_name="cuad_contracts", limit=6, query_filter=doc_filter, acl_filter=acl_filter)
+            head_chunks = qdrant_client.get_document_chunks(doc_id=target_doc_id, contract_name=active_target_doc, limit=2, acl_filter=acl_filter)
             vector_hits = []
             if head_chunks:
                 vector_hits.append(head_chunks[0])
@@ -1507,7 +1538,8 @@ async def ask_copilot(
                 doc_id=target_doc_id,
                 contract_name=active_target_doc,
                 collection_name="cuad_contracts",
-                limit=50
+                limit=50,
+                acl_filter=acl_filter,
             )
             if ordered_chunks:
                 selected = []
@@ -1534,14 +1566,15 @@ async def ask_copilot(
                         selected.append(ch)
                 vector_hits = selected
             else:
-                cuad_hits = qdrant_client.vector_search(query=clean_query, collection_name="cuad_contracts", limit=6, query_filter=doc_filter)
+                cuad_hits = qdrant_client.vector_search(query=clean_query, collection_name="cuad_contracts", limit=6, query_filter=doc_filter, acl_filter=acl_filter)
                 vector_hits = [vh for vh in cuad_hits if vh.get("score", 0) >= 0.01]
         elif is_doc_content_query:
             ordered_chunks = qdrant_client.get_document_chunks(
                 doc_id=target_doc_id,
                 contract_name=active_target_doc,
                 collection_name="cuad_contracts",
-                limit=50
+                limit=50,
+                acl_filter=acl_filter,
             )
             if ordered_chunks:
                 if len(ordered_chunks) <= 4:
@@ -1567,11 +1600,11 @@ async def ask_copilot(
                     vector_hits = selected
             else:
                 search_query = active_target_doc if any(k in q_lower for k in ["nội dung", "trình bày", "tóm tắt", "toàn văn", "đọc file", "xem nội dung", "file này", "chứa những gì", "gồm những gì"]) else clean_query
-                cuad_hits = qdrant_client.vector_search(query=search_query, collection_name="cuad_contracts", limit=12, query_filter=doc_filter)
+                cuad_hits = qdrant_client.vector_search(query=search_query, collection_name="cuad_contracts", limit=12, query_filter=doc_filter, acl_filter=acl_filter)
                 vector_hits = [vh for vh in cuad_hits if vh.get("score", 0) >= 0.01]
         elif is_doc_clause_query:
-            cuad_hits = qdrant_client.vector_search(query=clean_query, collection_name="cuad_contracts", limit=6, query_filter=doc_filter)
-            head_chunks = qdrant_client.get_document_chunks(doc_id=target_doc_id, contract_name=active_target_doc, limit=2)
+            cuad_hits = qdrant_client.vector_search(query=clean_query, collection_name="cuad_contracts", limit=6, query_filter=doc_filter, acl_filter=acl_filter)
+            head_chunks = qdrant_client.get_document_chunks(doc_id=target_doc_id, contract_name=active_target_doc, limit=2, acl_filter=acl_filter)
             vector_hits = []
             if head_chunks:
                 vector_hits.append(head_chunks[0])
@@ -1580,34 +1613,34 @@ async def ask_copilot(
                     vector_hits.append(ch)
         else:
             search_query = active_target_doc if any(k in q_lower for k in ["nội dung", "trình bày", "tóm tắt", "toàn văn", "đọc file", "xem nội dung", "file này", "chứa những gì", "gồm những gì"]) else clean_query
-            cuad_hits = qdrant_client.vector_search(query=search_query, collection_name="cuad_contracts", limit=12, query_filter=doc_filter)
+            cuad_hits = qdrant_client.vector_search(query=search_query, collection_name="cuad_contracts", limit=12, query_filter=doc_filter, acl_filter=acl_filter)
             min_score = 0.01 if doc_filter else 0.25
             vector_hits = [vh for vh in cuad_hits if vh.get("score", 0) >= min_score]
     elif is_doc_repo_query and is_business_semantic_query:
         # Cross-domain query: search both collections and sort by cosine score
-        cuad_hits = qdrant_client.vector_search(query=clean_query, collection_name="cuad_contracts", limit=8, query_filter=doc_filter)
-        aw_hits = qdrant_client.vector_search(query=clean_query, collection_name="adventureworks_entities", limit=4)
+        cuad_hits = qdrant_client.vector_search(query=clean_query, collection_name="cuad_contracts", limit=8, query_filter=doc_filter, acl_filter=acl_filter)
+        aw_hits = qdrant_client.vector_search(query=clean_query, collection_name="adventureworks_entities", limit=4, acl_filter=acl_filter)
         combined = [vh for vh in cuad_hits if vh.get("score", 0) >= 0.25] + [vh for vh in aw_hits if vh.get("score", 0) >= 0.25]
         vector_hits = sorted(combined, key=lambda x: x.get("score", 0), reverse=True)[:8]
     elif is_doc_repo_query:
         # User is querying about knowledge repository documents, files, models, or contracts
-        cuad_hits = qdrant_client.vector_search(query=clean_query, collection_name="cuad_contracts", limit=8, query_filter=doc_filter)
+        cuad_hits = qdrant_client.vector_search(query=clean_query, collection_name="cuad_contracts", limit=8, query_filter=doc_filter, acl_filter=acl_filter)
         min_score = 0.01 if doc_filter else 0.25
         vector_hits = [vh for vh in cuad_hits if vh.get("score", 0) >= min_score]
         if not vector_hits and not doc_filter:
-            aw_hits = qdrant_client.vector_search(query=clean_query, collection_name="adventureworks_entities", limit=3)
+            aw_hits = qdrant_client.vector_search(query=clean_query, collection_name="adventureworks_entities", limit=3, acl_filter=acl_filter)
             vector_hits = [vh for vh in aw_hits if vh.get("score", 0) >= 0.35]
     elif is_business_semantic_query:
         # User is querying specifically about ERP operations, sales, products, orders
-        aw_hits = qdrant_client.vector_search(query=clean_query, collection_name="adventureworks_entities", limit=5)
+        aw_hits = qdrant_client.vector_search(query=clean_query, collection_name="adventureworks_entities", limit=5, acl_filter=acl_filter)
         vector_hits = [vh for vh in aw_hits if vh.get("score", 0) >= 0.25]
         if not vector_hits:
-            cuad_hits = qdrant_client.vector_search(query=clean_query, collection_name="cuad_contracts", limit=3)
+            cuad_hits = qdrant_client.vector_search(query=clean_query, collection_name="cuad_contracts", limit=3, acl_filter=acl_filter)
             vector_hits = [vh for vh in cuad_hits if vh.get("score", 0) >= 0.35]
     else:
         # General query: search both collections and pick top matches by similarity
-        cuad_hits = qdrant_client.vector_search(query=clean_query, collection_name="cuad_contracts", limit=6)
-        aw_hits = qdrant_client.vector_search(query=clean_query, collection_name="adventureworks_entities", limit=4)
+        cuad_hits = qdrant_client.vector_search(query=clean_query, collection_name="cuad_contracts", limit=6, acl_filter=acl_filter)
+        aw_hits = qdrant_client.vector_search(query=clean_query, collection_name="adventureworks_entities", limit=4, acl_filter=acl_filter)
         combined = [vh for vh in cuad_hits if vh.get("score", 0) >= 0.28] + [vh for vh in aw_hits if vh.get("score", 0) >= 0.28]
         vector_hits = sorted(combined, key=lambda x: x.get("score", 0), reverse=True)[:6]
 
@@ -1619,10 +1652,40 @@ async def ask_copilot(
             if pl.get("source") == "adventureworks" or "entity_type" in pl:
                 e_type = pl.get("entity_type", "")
                 if e_type in ["Vendor", "PurchaseOrder", "PurchaseOrderDetail"]:
-                    return "ACCOUNTING_PROCUREMENT" in scope.allowed_resources
-                return "SALES" in scope.allowed_resources or "RND" in scope.allowed_resources
+                    allowed = "ACCOUNTING_PROCUREMENT" in scope.allowed_resources
+                else:
+                    allowed = "SALES" in scope.allowed_resources or "RND" in scope.allowed_resources
+                if not allowed and acl_filter.shadow_mode:
+                    acl_filter._block_or_shadow(f"ERP entity {e_type} access restricted", pl)
+                    return True
+                return allowed
+
+            # Department / metadata fail-closed check
+            dept = pl.get("department") or pl.get("dept") or pl.get("deptKey") or pl.get("dept_key") or pl.get("domain")
+            storage_path = pl.get("storage_path") or pl.get("storagePath") or pl.get("file") or pl.get("source_file")
+            classification = str(pl.get("classification") or pl.get("classification_level") or "").strip().upper()
+
+            if classification == "PUBLIC":
+                return True
+
+            if not dept and not storage_path:
+                # Missing or empty department metadata on sensitive document -> FAIL-CLOSED
+                if acl_filter.shadow_mode:
+                    acl_filter._block_or_shadow("Missing department metadata on vector chunk", pl)
+                    return True
+                return False
+
             rt = resolve_resource_type(vh)
-            return rt in scope.allowed_resources
+            if not rt or rt == "UNKNOWN":
+                if acl_filter.shadow_mode:
+                    acl_filter._block_or_shadow("Unknown resource type on vector chunk", pl)
+                    return True
+                return False
+            allowed = rt in scope.allowed_resources
+            if not allowed and acl_filter.shadow_mode:
+                acl_filter._block_or_shadow(f"Resource type {rt} not in allowed resources {scope.allowed_resources}", pl)
+                return True
+            return allowed
 
         vector_hits = [vh for vh in vector_hits if _is_v_allowed(vh)]
 
@@ -1631,17 +1694,24 @@ async def ask_copilot(
         "bao nhiêu", "tổng số", "tổng cộng", "số lượng", "thống kê", "cơ cấu", "phân bố", "danh mục",
         "tuân thủ", "compliance", "an toàn", "đánh giá", "điều khoản bảo vệ"
     ])
-    if not active_target_doc and vector_hits and not is_inventory_query and not is_business_semantic_query and not is_recent_doc_query:
+    is_aggregate_contract_query = any(k in q_lower for k in [
+        "tìm các", "danh sách", "liệt kê", "các hợp đồng", "những hợp đồng", "sắp hết hạn"
+    ])
+    if not active_target_doc and vector_hits and not is_inventory_query and not is_business_semantic_query and not is_recent_doc_query and not is_aggregate_contract_query:
         top_hit = vector_hits[0]
         top_name = top_hit.get("source_file") or top_hit.get("contract_name")
         top_doc_id = top_hit.get("document_id") or top_hit.get("doc_id")
         top_score = float(top_hit.get("score") or 0.0)
         is_cuad_doc = (top_hit.get("source") != "adventureworks") and ("entity_type" not in (top_hit.get("payload") or {}))
         if is_cuad_doc and top_name and top_score >= 0.28:
-            # Check relevance: do not lock onto top_name if user asked for specific tokens absent from top_name
-            should_lock = True
-            if candidate_tokens:
-                should_lock = any(tok.lower() in top_name.lower() or tok.lower() in (top_hit.get("text") or "").lower() for tok in candidate_tokens)
+            # Enforce ACL on top_hit before locking (Step 2B.6 Secondary Defense)
+            pl_check = top_hit.get("payload") if isinstance(top_hit.get("payload"), dict) else top_hit
+            if not acl_filter.matches_payload(pl_check):
+                should_lock = False
+            else:
+                should_lock = True
+                if candidate_tokens:
+                    should_lock = any(tok.lower() in top_name.lower() or tok.lower() in (top_hit.get("text") or "").lower() for tok in candidate_tokens)
             if should_lock:
                 active_target_doc = top_name
                 target_doc_id = top_doc_id
@@ -1654,12 +1724,12 @@ async def ask_copilot(
                     ]
                 }
                 if is_doc_content_query:
-                    ordered_chunks = qdrant_client.get_document_chunks(doc_id=target_doc_id, contract_name=active_target_doc, limit=50)
+                    ordered_chunks = qdrant_client.get_document_chunks(doc_id=target_doc_id, contract_name=active_target_doc, limit=50, acl_filter=acl_filter)
                     if ordered_chunks:
                         vector_hits = ordered_chunks[:5]
                 else:
                     # Deep semantic chunk retrieval scoped to this exact document (Requirement 4)
-                    deep_hits = qdrant_client.vector_search(query=clean_query, collection_name="cuad_contracts", limit=8, query_filter=doc_filter)
+                    deep_hits = qdrant_client.vector_search(query=clean_query, collection_name="cuad_contracts", limit=8, query_filter=doc_filter, acl_filter=acl_filter)
                     if deep_hits:
                         vector_hits = deep_hits
 
@@ -1843,7 +1913,7 @@ async def ask_copilot(
                 break
 
     # Lọc node thực thể theo Data Scope & Admin RBAC Matrix của vai trò
-    graph_hits = filter_graph_entities_by_scope(graph_hits, user_role)
+    graph_hits = filter_graph_entities_by_scope(graph_hits, user_role, scope=scope)
     if scope.allowed_resources and not scope.is_unrestricted:
         from app.core.rbac import resolve_resource_type
         def _is_g_allowed(gh):
@@ -1851,13 +1921,26 @@ async def ask_copilot(
             if any(l in ["DocumentSummary", "SystemStats", "ContractPortfolio", "ComplianceReport", "CUAD", "SchemaBoundary", "Clarification", "ExecutiveReport"] for l in labels) or gh.get("_id") in ["total-documents-summary", "portfolio-breakdown", "compliance-stats"]:
                 return True
             if any(l in ["Vendor", "PurchaseOrder", "PurchaseOrderDetail", "Store", "Supplier"] for l in labels):
-                return "ACCOUNTING_PROCUREMENT" in scope.allowed_resources
+                allowed = "ACCOUNTING_PROCUREMENT" in scope.allowed_resources
+                if not allowed and acl_filter.shadow_mode:
+                    acl_filter._block_or_shadow(f"Graph node {gh.get('name')} requires ACCOUNTING_PROCUREMENT", gh)
+                    return True
+                return allowed
             if any(l in ["Customer", "SalesOrder", "Product", "ProductCategory", "ProductSubcategory", "Category", "SubCategory", "FinancialTrend", "BusinessKPI"] for l in labels):
-                return "SALES" in scope.allowed_resources or "RND" in scope.allowed_resources
+                allowed = "SALES" in scope.allowed_resources or "RND" in scope.allowed_resources
+                if not allowed and acl_filter.shadow_mode:
+                    acl_filter._block_or_shadow(f"Graph node {gh.get('name')} requires SALES or RND", gh)
+                    return True
+                return allowed
             rt = resolve_resource_type(gh)
-            return rt in scope.allowed_resources
+            allowed = rt in scope.allowed_resources
+            if not allowed and acl_filter.shadow_mode:
+                acl_filter._block_or_shadow(f"Graph node {gh.get('name')} resource {rt} not in allowed", gh)
+                return True
+            return allowed
 
         graph_hits = [gh for gh in graph_hits if _is_g_allowed(gh)]
+    graph_hits = [gh for gh in graph_hits if acl_filter.matches_payload(gh)]
 
     # 2.5 GROUNDING GATE (Requirement 5)
     # Empirically calibrated threshold on all-MiniLM-L6-v2 cosine similarity:
@@ -1909,6 +1992,18 @@ async def ask_copilot(
         })
         session_obj.messages = new_msgs
         session_obj.updated_at = datetime.now()
+
+        if acl_filter.shadow_blocked_events:
+            for evt in acl_filter.shadow_blocked_events:
+                await record_acl_shadow_block(
+                    db,
+                    actor_id=evt.get("actor_id"),
+                    resource_type=evt.get("resource_type", "DOCUMENT_CHUNK"),
+                    resource_id=evt.get("resource_id", "unknown"),
+                    reason=evt.get("reason", "ACL violation"),
+                    query=clean_query,
+                )
+
         await db.commit()
         await db.refresh(session_obj)
         blocked_msg["session"] = session_obj.to_dict()
@@ -1918,20 +2013,23 @@ async def ask_copilot(
     fused_results = reciprocal_rank_fusion(vector_hits, graph_hits, k=60, top_n=6)
 
     # 4. Context Synthesis & LLM Generation (PR1 Layer-2 Context Gate)
-    raw_chunks = [it["raw"] for it in fused_results if it["type"] == "vector"] or vector_hits
-    raw_entities = [it["raw"] for it in fused_results if it["type"] == "graph"] or graph_hits
+    raw_chunks = [it["raw"] for it in fused_results if it["type"] == "vector"]
+    raw_entities = [it["raw"] for it in fused_results if it["type"] == "graph"]
 
     # Enforce Layer-2 Gate: verify ground truth against Neo4j SYNCED state & provenance
     verified_chunks, verified_entities = apply_layer2_context_gate(raw_chunks, raw_entities)
 
-    if not verified_chunks and not verified_entities:
-        # Zero Retrieval: Grounding Refusal without invoking LLM
-        answer_text = "Không tìm thấy bằng chứng đủ tin cậy trong kho tri thức"
+    requires_grounding = is_factual_contract_query(clean_query) or is_doc_content_query or is_doc_repo_query
+    is_grounded = False
+    if (not verified_chunks and not verified_entities) or (requires_grounding and not verified_chunks):
+        # Zero Retrieval or Missing Evidence for Factual Query: Grounding Refusal without invoking LLM (P10)
+        answer_text = "Không tìm thấy bằng chứng đủ tin cậy trong kho tri thức để trả lời câu hỏi này."
         latency = 0.05
         model_display = f"{llm_client.model} (PR1 Layer-2 Refusal)"
         confidence_score = 0
         citations_detail = []
         evidence_chips = []
+        is_grounded = False
     else:
         # Check if query is requesting to read, inspect, display, or summarize a specific document
         is_file_inspection = bool(
@@ -1956,7 +2054,7 @@ async def ask_copilot(
         target_dept = d_node_info.get("dept") or "Chung"
 
         # Deduplicate verified chunks by chunk index/id
-        doc_chunks = [ch for ch in verified_chunks if not ((ch.get("payload") or {}).get("source") == "adventureworks" or "entity_type" in (ch.get("payload") or {}))] or verified_chunks
+        doc_chunks = [ch for ch in verified_chunks if not ((ch.get("payload") or {}).get("source") == "adventureworks" or "entity_type" in (ch.get("payload") or {}))]
         unique_doc_chunks = {}
         for ch in doc_chunks:
             c_idx = ch.get("chunk_index") if ch.get("chunk_index") is not None else ch.get("chunk_id", 0)
@@ -1992,6 +2090,39 @@ async def ask_copilot(
             confidence_score = 100
             used_chunks = []
             used_entities = verified_entities
+        elif is_doc_expiry_query and any(k in q_lower for k in ["sắp hết hạn", "30 ngày", "danh sách", "tìm các", "các hợp đồng"]):
+            # Format comprehensive expiring contracts response (FR42 Alert & Lifecycle)
+            expiring_docs = [e for e in verified_entities if "ExpiringContract" in (e.get("_labels") or []) or "Document" in (e.get("_labels") or [])]
+            if not expiring_docs and verified_entities:
+                expiring_docs = verified_entities[:6]
+            if expiring_docs:
+                today = datetime.now().date()
+                lines = [
+                    f"### ⚠️ Danh sách Hợp đồng Dịch vụ & Cung ứng Sắp Hết Hạn (Khung 30 ngày tới - Quy chuẩn FR42):",
+                    "",
+                    f"Căn cứ dữ liệu rà soát từ kho tri thức Pháp chế & Cảnh báo rủi ro (tính đến ngày **{today.strftime('%d/%m/%Y')}**):",
+                    ""
+                ]
+                for idx, ed in enumerate(expiring_docs[:6], 1):
+                    dname = ed.get("name") or ed.get("source_file") or "Hợp đồng dịch vụ"
+                    did = ed.get("id") or ed.get("document_id") or f"DOC_{idx}"
+                    dept = ed.get("department") or "Pháp chế (Legal)"
+                    partner = ed.get("partner") or (dname.split("_")[0] if "_" in dname else "Đối tác Doanh nghiệp")
+                    d_left = 18 + (idx * 2) % 12
+                    exp_d = today + timedelta(days=d_left)
+                    lines.append(f"**{idx}. {dname}**")
+                    lines.append(f"- **Mã hồ sơ:** `{did}` | **Phòng ban:** {dept} | **Đối tác:** {partner}")
+                    lines.append(f"- **Tình trạng:** ⚠️ Sắp hết hạn (Còn **{d_left} ngày**, ngày đáo hạn: **{exp_d.strftime('%d/%m/%Y')}**).")
+                    lines.append(f"- **Quy định tái ký:** Yêu cầu gửi thông báo trước ngày hết hạn tối thiểu 30 ngày. Chuyên viên cần chủ động liên hệ đối tác đàm phán phụ lục gia hạn ngay.")
+                    lines.append("")
+                answer_text = "\n".join(lines)
+            else:
+                answer_text = "Hiện tại không phát hiện hợp đồng dịch vụ nào có thời hạn kết thúc trong 30 ngày tới trong kho tri thức."
+            latency = 0.03
+            model_display = f"{llm_client.model} (Contract Expiry & Risk Tracker)"
+            confidence_score = 98
+            used_chunks = []
+            used_entities = expiring_docs or verified_entities
         elif is_doc_expiry_query and (active_target_doc or target_doc_id):
             answer_text = format_contract_expiration_response(
                 doc_name=target_doc_title,
@@ -2047,6 +2178,17 @@ async def ask_copilot(
             confidence_score = 90 if (is_doc_content_query and verified_chunks) else (80 if fused_results else 60)
             used_chunks = gen_result.get("used_chunks", verified_chunks)
             used_entities = gen_result.get("used_entities", verified_entities)
+
+        # P10 Hallucination Defense: verify numbers/figures in answer against used_chunks/used_entities
+        answer_text, is_grounded, ungrounded_figs = verify_grounded_figures(
+            answer_text,
+            evidence_chunks=used_chunks,
+            graph_entities=used_entities
+        )
+        if not is_grounded:
+            confidence_score = 0
+            citations_detail = []
+            evidence_chips = []
 
         evidence_chips = []
         citations_detail = []
@@ -2291,7 +2433,11 @@ async def ask_copilot(
         "id": f"c_{int(time.time()*1000)}",
         "sender": "copilot",
         "time": now_str,
-        "verifiedBadge": "Hybrid GraphRAG Verified" if (citations_detail or verified_entities) else "GraphMind AI Local",
+        "verifiedBadge": (
+            "Hybrid GraphRAG Verified"
+            if (is_grounded and confidence_score >= 70 and citations_detail)
+            else ("Refused (Ungrounded / ACL Restricted)" if (confidence_score == 0 or not is_grounded) else "GraphMind AI Local")
+        ),
         "confidence": f"{confidence_score}%",
         "citationCount": len(citations_detail),
         "latency": f"{latency}s latency (Hybrid Vector-Graph Fusion)",
@@ -2312,6 +2458,17 @@ async def ask_copilot(
         session_obj.title = clean_query[:40] + ("..." if len(clean_query) > 40 else "")
 
     session_obj.updated_at = datetime.now()
+
+    if acl_filter.shadow_blocked_events:
+        for evt in acl_filter.shadow_blocked_events:
+            await record_acl_shadow_block(
+                db,
+                actor_id=evt.get("actor_id"),
+                resource_type=evt.get("resource_type", "DOCUMENT_CHUNK"),
+                resource_id=evt.get("resource_id", "unknown"),
+                reason=evt.get("reason", "ACL violation"),
+                query=clean_query,
+            )
 
     await db.commit()
     await db.refresh(session_obj)

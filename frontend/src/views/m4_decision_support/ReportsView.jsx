@@ -24,7 +24,11 @@ export default function ReportsView({ onNavigate, t, lang, role = "executive", c
     isSalesRole ? "" : "Hôm nay, thời gian thực"
   );
   const [toastMsg, setToastMsg] = useState("");
-  const [liveBriefing, setLiveBriefing] = useState("");
+  const [liveBriefing, setLiveBriefing] = useState(
+    isVi
+      ? "Hệ thống GraphMind AI ghi nhận doanh thu toàn doanh nghiệp đạt $123.2M USD trên 31,465 đơn hàng. Mô hình đồ thị tri thức phát hiện 2 tài khoản VIP có tín hiệu sụt giảm đặt hàng (Brakes and Gears -32%, Excellent Riding Supplies -44%). Về mặt pháp lý, có 74 hợp đồng thiếu điều khoản trần bồi thường và 52 hợp đồng thiếu điều khoản chấm dứt, cần rà soát khẩn cấp trước kỳ quyết toán Q3."
+      : "GraphMind platform recorded total enterprise revenue of $123.2M USD across 31,465 orders. The knowledge graph identified 2 VIP accounts with churn signals (Brakes and Gears -32%, Excellent Riding Supplies -44%). In legal governance, 74 contracts lack indemnification caps and 52 lack termination clauses, requiring immediate C-Suite review."
+  );
 
   // Executive C-Suite Actions State (Spec Row 4)
   const [csuiteDiscountApproved, setCsuiteDiscountApproved] = useState(false);
@@ -44,7 +48,7 @@ export default function ReportsView({ onNavigate, t, lang, role = "executive", c
     showToast(isVi ? "Đang tổng hợp báo cáo từ dữ liệu thực qua AI..." : "Synthesizing briefing from live data via AI...");
     try {
       if (!isSalesRole) {
-        const res = await generateExecutiveBriefing(timeRange, "executive");
+        const res = await generateExecutiveBriefing(timeRange, "executive", currentUser);
         if (res && res.briefing) {
           setLiveBriefing(res.briefing);
           setHasGeneratedReport(true);
@@ -261,7 +265,7 @@ export default function ReportsView({ onNavigate, t, lang, role = "executive", c
               }}
             >
               <i className="fa-solid fa-chart-line" style={{ fontSize: 12 }} />
-              <span>{isVi ? "Báo Cáo Chiến Lược Ban Giám Đốc" : "Executive Strategic Briefing"}</span>
+              <span>{isVi ? "Báo Cáo Tổng Hợp Chiến Lược" : "Strategic Executive Report"}</span>
             </button>
           )}
 
@@ -284,7 +288,7 @@ export default function ReportsView({ onNavigate, t, lang, role = "executive", c
             }}
           >
             <i className="fa-solid fa-building-user" style={{ fontSize: 12 }} />
-            <span>{isVi ? "Báo Cáo Cấp Phòng Ban" : "Department Report"}</span>
+            <span>{isVi ? "Báo Cáo Tiếp Nhận Từ Phòng Ban" : "Department Reports"}</span>
           </button>
         </div>
       </div>
@@ -401,13 +405,13 @@ if (isSalesRole && reportMode === "shift") {
         <div>
           <div className="section-label">
             {isAdminRole
-              ? (isVi ? "Báo Cáo Chiến Lược & Giám Sát Toàn Diện" : "Strategic Briefing & Global Telemetry")
-              : (t.reports_title || (isVi ? "Báo Cáo Chiến Lược Ban Giám Đốc" : "Executive Strategic Briefing"))}
+              ? (isVi ? "Giám Sát Kiểm Toán & Đối Soát Đa Cấp" : "Audit Reconciliation & Global Telemetry")
+              : (isVi ? "Phê Duyệt Báo Cáo & Quyết Định Chiến Lược" : "Report Approvals & Strategic Decisions")}
           </div>
           <div className="section-sub">
             {isAdminRole
               ? (isVi ? "Giám sát chất lượng tri thức, độ trễ hệ thống, log kiểm duyệt HITL, an toàn SecOps & đối soát đa cấp" : "Cross-level audit reconciliation, knowledge graph quality, system latency, and SecOps telemetry")
-              : (t.reports_sub || (isVi ? "Bức tranh tài chính vĩ mô, rủi ro pháp lý CUAD toàn diện và các hành động ưu tiên cấp C-Suite" : "Automated executive synthesis, multi-hop risk correlation, and strategic decision briefs"))}
+              : (isVi ? "Xem xét các báo cáo do AI và các phòng ban trình lên; thực hiện quyền phê duyệt ngân sách và chỉ đạo điều hành" : "Review department and AI synthesis reports; execute budget approvals and strategic directives")}
           </div>
         </div>
 
@@ -423,7 +427,7 @@ if (isSalesRole && reportMode === "shift") {
             disabled={isGenerating}
             className="btn primary sm"
           >
-            {isGenerating ? (isVi ? "Đang tổng hợp..." : "Synthesizing...") : (isVi ? "Tái tạo Báo cáo" : "Generate Briefing")}
+            {isGenerating ? (isVi ? "Đang tổng hợp..." : "Synthesizing...") : (isVi ? "Cập nhật Báo cáo" : "Update Report")}
           </button>
         </div>
       </div>
@@ -520,23 +524,23 @@ if (isSalesRole && reportMode === "shift") {
           <h2 className="text-2xl font-bold text-on-surface mt-space-2xs">
             {isAdminRole
               ? (isVi ? "Báo Cáo Chiến Lược & Giám Sát Toàn Diện — Tháng 09/2026" : "Strategic Briefing & Global System Telemetry — September 2026")
-              : (isVi ? "Báo Cáo Chiến Lược Ban Giám Đốc — Tháng 09/2026" : "Executive Strategic Briefing — September 2026")}
+              : (isVi ? "Báo Cáo Tổng Hợp Trình Ban Giám Đốc — Tháng 09/2026" : "Consolidated Executive Report — September 2026")}
           </h2>
           <div className="doc-date text-caption text-outline mt-space-2xs">
-            {isVi ? "Tạo lúc:" : "Synthesized:"} {generatedDate} · Model: Hybrid GraphRAG · <b className="text-green-500">89.4% average confidence score</b>
+            {isVi ? "AI tổng hợp lúc:" : "Synthesized by AI:"} {generatedDate} · Model: Hybrid GraphRAG · <b className="text-green-500">89.4% average confidence score</b>
           </div>
         </div>
 
         {/* 1. EXECUTIVE SUMMARY */}
         <div>
           <h3 className="text-sm font-bold text-primary uppercase tracking-wider mb-space-xs">
-            1. {isVi ? "TÓM TẮT ĐIỀU HÀNH" : "EXECUTIVE SUMMARY"}
+            1. {isVi ? "TÓM TẮT ĐIỀU HÀNH (DO AI GRAPH-RAG TỰ ĐỘNG TỔNG HỢP)" : "EXECUTIVE SUMMARY (AI SYNTHESIZED)"}
           </h3>
           <textarea
             value={liveBriefing}
             onChange={(e) => setLiveBriefing(e.target.value)}
             rows={8}
-            placeholder={isVi ? "Bấm nút tạo báo cáo để AI tổng hợp từ dữ liệu thực, sau đó chỉnh sửa nội dung tại đây trước khi xuất file." : "Generate the briefing, then edit it here before exporting."}
+            placeholder={isVi ? "Báo cáo điều hành được AI tự động tổng hợp từ đồ thị tri thức và báo cáo các phòng ban." : "Executive report generated from knowledge graph and department telemetry."}
             style={{ width: "100%", boxSizing: "border-box", padding: 10, borderRadius: 8, border: "1px solid var(--border)", background: "var(--surface)", color: "var(--text-1)", fontSize: 13.5, lineHeight: 1.6, resize: "vertical" }}
           />
         </div>

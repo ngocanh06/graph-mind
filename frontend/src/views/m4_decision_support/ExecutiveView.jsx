@@ -24,9 +24,7 @@ export default function ExecutiveView({
   currentUser
 }) {
   const isVi = lang === "vi";
-  const isExec = role === "executive" || role === "it_admin" || role === "admin" || role === "cfo" || role === "ceo" ||
-    currentUser?.id === "executive" || currentUser?.id === "it_admin" || currentUser?.id === "admin" ||
-    currentUser?.role === "ADMIN" || currentUser?.roleKey === "ADMIN" || currentUser?.roleKey === "IT_ADMIN";
+  const isExec = role === "executive" || role === "it_admin" || currentUser?.id === "executive" || currentUser?.id === "it_admin";
   const [period, setPeriod] = useState("30D");
   const [dept, setDept] = useState("all");
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -857,9 +855,9 @@ export default function ExecutiveView({
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5, textAlign: "left" }}>
                 <thead>
                   <tr style={{ borderBottom: "1px solid var(--border)", color: "var(--text-3)", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.04em" }}>
-                    <th style={{ paddingBottom: 10, fontWeight: 600 }}>{isVi ? "Tên khách hàng" : "Customer Name"}</th>
+                    <th style={{ paddingBottom: 10, fontWeight: 600 }}>{isVi ? "Khách hàng" : "Customer"}</th>
                     <th style={{ paddingBottom: 10, fontWeight: 600 }}>{isVi ? "Doanh thu đóng góp" : "Revenue"}</th>
-                    <th style={{ paddingBottom: 10, fontWeight: 600 }}>{isVi ? "Phân khúc đối tác" : "Partner Tier"}</th>
+                    <th style={{ paddingBottom: 10, fontWeight: 600 }}>{isVi ? "Phòng ban" : "Dept"}</th>
                     <th style={{ paddingBottom: 10, textAlign: "right", fontWeight: 600 }}>{isVi ? "Thao tác" : "Action"}</th>
                   </tr>
                 </thead>
@@ -868,9 +866,7 @@ export default function ExecutiveView({
                     <tr key={c.id} style={{ borderBottom: "1px solid var(--border-soft)", transition: "background 0.1s ease" }}>
                       <td style={{ padding: "6.5px 0" }}>
                         <div style={{ fontWeight: 600, color: "var(--text-1)" }}>{c.name}</div>
-                        <span style={{ fontSize: 10.5, color: "var(--text-4)", fontFamily: "var(--f-mono)" }}>
-                          {c.subLabel || c.id}
-                        </span>
+                        <span style={{ fontSize: 10.5, color: "var(--text-4)", fontFamily: "var(--f-mono)" }}>{c.id}</span>
                       </td>
                       <td style={{ padding: "6.5px 0", fontFamily: "var(--f-mono)", fontWeight: 700, color: "var(--text-1)" }}>
                         {c.revenue}

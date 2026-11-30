@@ -120,7 +120,10 @@ def get_executive_kpis(scope: Optional[ScopeContext] = Depends(get_user_scope)):
 # 2. Top High-Value Customers (US33 / PB57 / AdventureWorks data)
 # ---------------------------------------------------------------------------
 @router.get("/top-customers")
-def get_top_customers(limit: int = Query(5, ge=1, le=50)):
+def get_top_customers(
+    limit: int = Query(5, ge=1, le=50),
+    scope: ScopeContext = Depends(get_user_scope),
+):
     """
     Returns top VIP customers ranked by total spend from AdventureWorks data.
     Enriched with store name, contact representative person, and tier.
@@ -170,7 +173,7 @@ def get_top_customers(limit: int = Query(5, ge=1, le=50)):
 # 3. Revenue Trends Over Time (US33 / PB57)
 # ---------------------------------------------------------------------------
 @router.get("/revenue-trend")
-def get_revenue_trend():
+def get_revenue_trend(scope: ScopeContext = Depends(get_user_scope)):
     """
     Returns yearly & aggregated revenue trends from real SalesOrder dates.
     """
@@ -215,7 +218,7 @@ def get_revenue_trend():
 # 4. Contract Portfolio & Clause Breakdown (US33 / PB57 / CUAD data)
 # ---------------------------------------------------------------------------
 @router.get("/contract-distribution")
-def get_contract_distribution():
+def get_contract_distribution(scope: ScopeContext = Depends(get_user_scope)):
     """
     Returns real contract distribution by type and clause breakdown from CUAD data in Neo4j.
     Consolidated repository inventory has exactly 610 documents.
@@ -528,8 +531,10 @@ def get_risk_alerts(
         alert_id = 1
 
         is_scope_obj = scope is not None and not hasattr(scope, "dependency") and hasattr(scope, "role")
-        effective_role = (scope.role if is_scope_obj else role or "standard").strip().lower()
-        effective_dept = (scope.department_name if is_scope_obj else dept or "Kinh doanh").strip()
+        role_val = scope.role if is_scope_obj else (role if isinstance(role, str) else "executive")
+        dept_val = scope.department_name if is_scope_obj else (dept if isinstance(dept, str) else "Ban Giám Đốc")
+        effective_role = (role_val or "standard").strip().lower()
+        effective_dept = (dept_val or "Kinh doanh").strip()
         is_unrestricted = (scope.is_unrestricted if is_scope_obj else False) or (effective_role in ["executive", "it_admin", "admin", "ceo", "cfo"])
         is_manager = effective_role in ["knowledge_manager", "manager", "lead", "tp"]
 
@@ -840,7 +845,10 @@ def get_risk_alerts(
 # 6. Recent Operational Activities (Home & Overview - US32 / PB44)
 # ---------------------------------------------------------------------------
 @router.get("/recent-activities")
-def get_recent_activities(limit: int = Query(6, ge=1, le=30)):
+def get_recent_activities(
+    limit: int = Query(6, ge=1, le=30),
+    scope: ScopeContext = Depends(get_user_scope),
+):
     """
     Returns latest REAL transactions directly from Neo4j AdventureWorks SalesOrder data.
     100% real database query - no mock/synthetic events.
@@ -906,7 +914,7 @@ def generate_executive_briefing(
         # Fetch snapshot of core indicators
         kpis = get_executive_kpis(scope)["data"]
         top_cust = get_top_customers(limit=3)["data"]
-        alerts = get_risk_alerts(role=None, dept=None, scope=scope)["data"]
+        alerts = get_risk_alerts(role="executive", dept="Ban Giám Đốc", scope=scope)["data"]
 
         top_cust_text = ", ".join([f"{c['name']} (${c['totalSpent']:,.0f})" for c in top_cust])
         alert_summary = f"{len([a for a in alerts if a['severity'] == 'CRITICAL'])} rủi ro nghiêm trọng (hợp đồng thiếu điều khoản giới hạn trách nhiệm), {len([a for a in alerts if a['severity'] == 'HIGH'])} cảnh báo bồi thường"

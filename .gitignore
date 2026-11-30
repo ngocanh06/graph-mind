@@ -6,8 +6,10 @@ __pycache__/
 *.py[cod]
 *$py.class
 .env
+.env*
 *.env
 backend/.env
+backend/.env*
 .env*.local
 .DS_Store
 
@@ -51,12 +53,12 @@ frontend/node_modules/
 # Test & scratch caches
 .pytest_cache/
 *.pytest_cache/
+.robot-results/
+.venv-robot/
 .mypy_cache/
 .ruff_cache/
 .deepeval/
 coverage/
-.robot-results/
-.venv-robot/
 scratch/
 .cache_adv_csv/
 .demo_seed_cache/
@@ -97,3 +99,7 @@ diagram-skills-package/
 MẪU/
 C2SE.27_*
 9. TEST CASE/C2SE.27_*
+
+# Temporary MS Word lock & fallback files
+~$*.docx
+*_v1.1.docx
