@@ -620,9 +620,6 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
       <div className="bg-surface-container-lowest p-6 rounded-2xl border border-outline-variant/30 flex flex-col lg:flex-row lg:items-center justify-between gap-6 shadow-xs">
         <div className="space-y-2 max-w-3xl">
           <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-md bg-primary-fixed text-on-primary-fixed text-xs font-bold tracking-wider">
-              SCREEN-015
-            </span>
             <span className="px-2.5 py-0.5 rounded-md bg-secondary-fixed text-on-secondary-fixed text-xs font-bold">
               Vector + Graph Ingestion
             </span>
@@ -716,7 +713,7 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                   if (onNavigate) {
                     onNavigate("sop_composer");
                   } else {
-                    showToast(isVi ? "Chuyển tới trình soạn thảo SOP (SCREEN-017a)" : "Navigating to SOP Composer (SCREEN-017a)");
+                    showToast(isVi ? "Chuyển tới trình soạn thảo SOP" : "Navigating to SOP Composer");
                   }
                 }}
                 style={{
