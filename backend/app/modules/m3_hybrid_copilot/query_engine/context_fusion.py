@@ -11,16 +11,22 @@ def reciprocal_rank_fusion(
     vector_hits: List[Dict[str, Any]],
     graph_hits: List[Dict[str, Any]],
     k: int = 60,
-    top_n: int = 8
+    top_n: int = 4,
+    min_vector_score: float = 0.60
 ) -> List[Dict[str, Any]]:
     """
     RRF algorithm: score(d) = sum(1 / (k + rank_i + 1))
-    # ponytail: fixed k=60 Cormack standard; tune k only if benchmark shows bias towards one modality
+    Enhanced with precision pruning (top_n=4 and min_vector_score filtering)
+    to eliminate prompt token bloat and prevent LLM inference timeouts.
     """
     fused_items: Dict[str, Dict[str, Any]] = {}
 
-    # 1. Process Vector Hits (Qdrant)
+    # 1. Process Vector Hits (Qdrant) - filter out low-relevance noise
     for rank, hit in enumerate(vector_hits):
+        raw_score = hit.get("score")
+        if raw_score is not None and isinstance(raw_score, (int, float)) and raw_score < min_vector_score:
+            continue
+
         doc_id = str(hit.get("id") or f"vec_{rank}")
         c_name = hit.get("contract_name", "Document")
         chunk_id = hit.get("chunk_id", rank)
