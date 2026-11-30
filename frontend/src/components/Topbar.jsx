@@ -769,7 +769,8 @@ export default function Topbar({
                 </button>
               </div>
 
-              {/* Role switcher */}
+              {/* Role switcher (chỉ bật trong chế độ demo) */}
+              {import.meta.env.VITE_DEMO_ACCOUNTS === "true" && (
               <div style={{ padding: "10px 12px", borderBottom: "1px solid var(--border-soft)" }}>
                 <p style={{ fontSize: 10, fontWeight: 800, color: "var(--text-4)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 6, paddingLeft: 4 }}>
                   {isVi ? "Chuyển đổi vai trò" : "Switch Persona"}
@@ -821,6 +822,7 @@ export default function Topbar({
                   );
                 })}
               </div>
+              )}
 
               {/* Actions */}
               <div style={{ padding: "6px 10px 8px" }}>

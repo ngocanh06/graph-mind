@@ -1,4 +1,4 @@
-﻿"""
+"""
 GraphMind Performance Test Suite — Locust
 =========================================
 Test Plan:

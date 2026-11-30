@@ -138,16 +138,17 @@ class QdrantClientWrapper:
                         if col_names:
                             self._collection = col_names[0]
                             print(f"[Qdrant] Collection notice: {col_err}")
-            # Ensure keyword/bool indexes on critical lookup and RBAC filter fields
-            try:
-                self._client.create_payload_index(collection_name=self._collection, field_name="contract_name", field_schema="keyword")
-                self._client.create_payload_index(collection_name=self._collection, field_name="doc_id", field_schema="keyword")
-                self._client.create_payload_index(collection_name=self._collection, field_name="document_id", field_schema="keyword")
-                self._client.create_payload_index(collection_name=self._collection, field_name="department", field_schema="keyword")
-                self._client.create_payload_index(collection_name=self._collection, field_name="entity_type", field_schema="keyword")
-                self._client.create_payload_index(collection_name=self._collection, field_name="is_active", field_schema="bool")
-            except Exception:
-                pass
+            # Ensure keyword/bool indexes on critical lookup and RBAC filter fields across active collections
+            for target_col in dict.fromkeys([self._collection, *(c for c in col_names if c in {"cuad_contracts", "adventureworks_entities"})]):
+                try:
+                    self._client.create_payload_index(collection_name=target_col, field_name="contract_name", field_schema="keyword")
+                    self._client.create_payload_index(collection_name=target_col, field_name="doc_id", field_schema="keyword")
+                    self._client.create_payload_index(collection_name=target_col, field_name="document_id", field_schema="keyword")
+                    self._client.create_payload_index(collection_name=target_col, field_name="department", field_schema="keyword")
+                    self._client.create_payload_index(collection_name=target_col, field_name="entity_type", field_schema="keyword")
+                    self._client.create_payload_index(collection_name=target_col, field_name="is_active", field_schema="bool")
+                except Exception:
+                    pass
             self._connected = True
             print(f"[Qdrant] Connected to {host}:{port}, active collection={self._collection}")
             return True
@@ -254,6 +255,8 @@ class QdrantClientWrapper:
         contract_name: Optional[str] = None,
         collection_name: str = "cuad_contracts",
         limit: int = 50,
+        *,
+        acl_filter: Optional[Any] = None,
     ) -> List[Dict[str, Any]]:
         """
         Retrieve chunks for a specific document, ordered chronologically by chunk_index/chunk_id.
@@ -275,6 +278,8 @@ class QdrantClientWrapper:
             return []
 
         raw_filter = {"should": conditions} if len(conditions) > 1 else {"must": conditions}
+        if acl_filter and getattr(acl_filter, "qdrant_filter", None):
+            raw_filter = {"must": [raw_filter, acl_filter.qdrant_filter]}
         effective_filter = validate_and_inject_layer1_guard(raw_filter, col)
 
         try:
@@ -301,6 +306,8 @@ class QdrantClientWrapper:
             results = []
             for r in points:
                 payload = r.get("payload", {})
+                if acl_filter and not acl_filter.matches_payload(payload):
+                    continue
                 d_id = payload.get("doc_id") or payload.get("document_id") or doc_id
                 c_name = payload.get("contract_name") or payload.get("source_file") or contract_name or "Document"
                 raw_chunk = payload.get("chunk_id") if payload.get("chunk_id") is not None else payload.get("chunk_index")
@@ -338,11 +345,14 @@ class QdrantClientWrapper:
         query_filter: Optional[Dict[str, Any]] = None,
         entity_type: Optional[Any] = None,
         table: Optional[str] = None,
+        *,
+        acl_filter: Optional[Any] = None,
     ) -> List[Dict[str, Any]]:
         """
         Semantic vector search using SentenceTransformer embedding.
         Falls back to keyword search if model is unavailable.
         Supports Qdrant payload filtering by entity_type (single or list) or table or custom query_filter.
+        Integrates ACL filtering for departmental isolation and sensitive classification defense.
         """
         if not self._connected and not self.connect():
             return []
@@ -363,16 +373,47 @@ class QdrantClientWrapper:
                 must_conditions.append({"key": "table", "match": {"value": str(table)}})
             effective_filter = {"must": must_conditions}
 
+        # Inject ACL filter if provided
+        if acl_filter and getattr(acl_filter, "qdrant_filter", None):
+            if effective_filter:
+                effective_filter = {"must": [effective_filter, acl_filter.qdrant_filter]}
+            else:
+                effective_filter = acl_filter.qdrant_filter
+
         # PR1 Layer-1 Server-Side Retrieval Guard: mandatory is_active = True
         effective_filter = validate_and_inject_layer1_guard(effective_filter, col)
 
-        model = get_embed_model()
-        if model:
+        col_info = self.get_collection_info(col)
+        target_dim = col_info.get("vector_size") or 768
+
+        query_vec = None
+        if target_dim == 768:
             try:
                 import urllib.request
                 import json
+                req_ollama = urllib.request.Request(
+                    "http://localhost:11434/api/embeddings",
+                    data=json.dumps({"model": "nomic-embed-text", "prompt": query.strip()}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"}
+                )
+                with urllib.request.urlopen(req_ollama, timeout=5) as r_ol:
+                    res_ol = json.loads(r_ol.read().decode("utf-8"))
+                    query_vec = res_ol.get("embedding")
+            except Exception as e_ol:
+                print(f"[Qdrant] Ollama embedding failed: {e_ol}")
 
-                query_vec = model.encode(query.strip()).tolist()
+        if not query_vec:
+            model = get_embed_model()
+            if model:
+                try:
+                    query_vec = model.encode(query.strip()).tolist()
+                except Exception:
+                    query_vec = None
+
+        if query_vec:
+            try:
+                import urllib.request
+                import json
                 url = f"http://{self._host}:{self._port}/collections/{col}/points/search"
                 search_payload = {
                     "vector": query_vec,
@@ -395,6 +436,8 @@ class QdrantClientWrapper:
                     results = []
                     for h in hits:
                         payload = h.get("payload") or {}
+                        if acl_filter and not acl_filter.matches_payload(payload):
+                            continue
                         h_id = str(h.get("id"))
                         doc_id_val = payload.get("document_id") or payload.get("doc_id") or payload.get("contract_id") or h_id
                         file_val = payload.get("source_file") or payload.get("contract_name") or payload.get("name") or "Document"
@@ -419,15 +462,17 @@ class QdrantClientWrapper:
                 print(f"[Qdrant] vector_search error, falling back to text search: {e}")
 
         # Fallback to text search
-        return self.search_by_text(query, col, limit)
+        return self.search_by_text(query, col, limit, acl_filter=acl_filter)
 
     def search_by_text(
         self,
         query: str,
         collection_name: str = None,
         limit: int = 10,
+        *,
+        acl_filter: Optional[Any] = None,
     ) -> List[Dict[str, Any]]:
-        """Keyword text search across payloads."""
+        """Keyword text search across payloads with ACL isolation."""
         if not self._connected and not self.connect():
             return []
         col = collection_name or self._collection
@@ -445,6 +490,8 @@ class QdrantClientWrapper:
             matched = []
             for r in results:
                 payload = r.payload or {}
+                if acl_filter and not acl_filter.matches_payload(payload):
+                    continue
                 # PR1 Layer-1 Candidate Retrieval: exclude points where is_active is explicitly False.
                 # Points with is_active=None (legacy) or is_active=True pass to Layer 2 for strict verification.
                 if payload.get("is_active") is False:

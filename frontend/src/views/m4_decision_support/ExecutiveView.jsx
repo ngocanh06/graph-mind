@@ -940,8 +940,11 @@ export default function ExecutiveView({
               "Nghiên cứu & Phát triển (R&D)": "#0284C7",
               "R&D": "#0284C7",
               "Kế toán & Thu mua": "#D97706",
+              "Kế toán / Thu mua": "#D97706",
               "Accounting & Procurement": "#D97706",
               "Công nghệ thông tin": "#64748B",
+              "Công nghệ thông tin (IT)": "#64748B",
+              "Công nghệ / IT": "#64748B",
               "IT": "#64748B"
             };
 

@@ -148,5 +148,17 @@ async def review_report(report_id: str, body: ReviewBody, scope: ScopeContext = 
     r.signed_at = datetime.now(timezone.utc)
     r.manager_comment = comment
     await db.flush()
+    try:
+        from app.modules.m6_admin_security.audit_service import log_action
+        await log_action(
+            db,
+            action="SHIFT_REPORT_REVIEW",
+            actor_id=scope.user.user_id,
+            resource_type="shift_report",
+            resource_id=str(r.id),
+            detail=f"decision={r.status} dept={r.department}",
+        )
+    except Exception:
+        pass
     await db.refresh(r)
     return {"success": True, "report": r.to_dict()}

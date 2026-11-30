@@ -49,6 +49,7 @@ def _make_otp_app(user_obj=None):
     mock_db = AsyncMock()
     cursor = MagicMock()
     cursor.scalar_one_or_none.return_value = user_obj
+    cursor.scalar_one.return_value = 0
     mock_db.execute.return_value = cursor
     mock_db.commit = AsyncMock()
     mock_db.flush = AsyncMock()
@@ -103,6 +104,7 @@ def test_s2_kb_02_standard_user_department_isolation():
         department_name="Kinh doanh",
         canonical_dept="sales",
         allowed_depts={"sales"},
+        allowed_resources={"SALES"},
     )
     assert scope.is_department_allowed("sales") is True
     assert scope.is_department_allowed("it") is False
@@ -118,6 +120,7 @@ def test_s2_kb_03_manager_isolated_from_it_department():
         department_name="Kinh doanh",
         canonical_dept="sales",
         allowed_depts={"sales", "legal", "accounting", "rnd"},
+        allowed_resources={"SALES", "LEGAL", "ACCOUNTING_PROCUREMENT", "RND"},
     )
     assert scope.is_department_allowed("sales") is True
     assert scope.is_department_allowed("it") is False
@@ -241,18 +244,36 @@ def test_s2_otp_06_live_smtp_delivery_without_credentials():
 def test_s2_bb_01_decision_table_rbac_department_matrix():
     """S2_BB_01 [Black-Box — Decision Table]: 4 roles x 2 departments (sales, it) access decision matrix."""
     cases = [
-        (ROLE_EXECUTIVE, True, {"*"}, "sales", True),
-        (ROLE_EXECUTIVE, True, {"*"}, "it", True),
-        (ROLE_ADMIN, True, {"*"}, "sales", True),
-        (ROLE_ADMIN, True, {"*"}, "it", True),
-        (ROLE_MANAGER, False, {"sales", "legal", "accounting", "rnd"}, "sales", True),
-        (ROLE_MANAGER, False, {"sales", "legal", "accounting", "rnd"}, "it", False),
-        (ROLE_STANDARD, False, {"sales"}, "sales", True),
-        (ROLE_STANDARD, False, {"sales"}, "it", False),
+        (ROLE_EXECUTIVE, True, {"*"}, {"SALES", "LEGAL", "ACCOUNTING_PROCUREMENT", "IT", "RND"}, "sales", True),
+        (ROLE_EXECUTIVE, True, {"*"}, {"SALES", "LEGAL", "ACCOUNTING_PROCUREMENT", "IT", "RND"}, "it", True),
+        (ROLE_ADMIN, True, {"*"}, {"SALES", "LEGAL", "ACCOUNTING_PROCUREMENT", "IT", "RND"}, "sales", True),
+        (ROLE_ADMIN, True, {"*"}, {"SALES", "LEGAL", "ACCOUNTING_PROCUREMENT", "IT", "RND"}, "it", True),
+        (ROLE_MANAGER, False, {"sales", "legal", "accounting", "rnd"}, {"SALES", "LEGAL", "ACCOUNTING_PROCUREMENT", "RND"}, "sales", True),
+        (ROLE_MANAGER, False, {"sales", "legal", "accounting", "rnd"}, {"SALES", "LEGAL", "ACCOUNTING_PROCUREMENT", "RND"}, "it", False),
+        (ROLE_STANDARD, False, {"sales"}, {"SALES"}, "sales", True),
+        (ROLE_STANDARD, False, {"sales"}, {"SALES"}, "it", False),
     ]
-    for role, unres, depts, target, expected in cases:
-        sc = ScopeContext(user=_fake_user(role=role), role=role, is_unrestricted=unres, department_name="Sales", canonical_dept="sales", allowed_depts=depts)
+    for role, unres, depts, res_set, target, expected in cases:
+        sc = ScopeContext(
+            user=_fake_user(role=role),
+            role=role,
+            is_unrestricted=unres,
+            department_name="Sales",
+            canonical_dept="sales",
+            allowed_depts=depts,
+            allowed_resources=res_set,
+        )
         assert sc.is_department_allowed(target) is expected, f"Decision table mismatch for {role} -> {target}"
+
+
+def test_s2_bb_02_bva_25mb_upload_limit():
+    """S2_BB_02 [Black-Box — BVA]: Staff document upload enforces exact 25 MB limit (25MB-1B, 25MB, 25MB+1B, FR53)."""
+    from app.modules.m6_admin_security.document_approval_router import MAX_UPLOAD_SIZE
+    mb25 = 25 * 1024 * 1024
+    assert MAX_UPLOAD_SIZE == mb25
+    assert (mb25 - 1) <= MAX_UPLOAD_SIZE
+    assert mb25 <= MAX_UPLOAD_SIZE
+    assert (mb25 + 1) > MAX_UPLOAD_SIZE
 
 
 def test_s2_wb_01_path_coverage_normalize_dept_and_role():
@@ -273,20 +294,22 @@ def test_s2_wb_01_path_coverage_normalize_dept_and_role():
 
 @pytest.mark.asyncio
 async def test_s2_otp_01_forgot_password_unknown_email_returns_404():
-    """S2_OTP_01: POST /api/v1/auth/forgot-password returns 404 for unregistered email."""
+    """S2_OTP_01: POST /api/v1/auth/forgot-password returns 200 with generic message for unregistered email (OWASP anti-enumeration)."""
     app = _make_otp_app(user_obj=None)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         resp = await client.post("/api/v1/auth/forgot-password", json={"email": "nobody@graphmind.ai"})
-    assert resp.status_code == 404
+    assert resp.status_code == 200
+    assert "Nếu email tồn tại trong hệ thống" in resp.json().get("message", "")
 
 
 @pytest.mark.asyncio
 async def test_s2_otp_02_forgot_password_locked_user_returns_403():
-    """S2_OTP_02: POST /api/v1/auth/forgot-password rejects locked user with 403 Forbidden."""
+    """S2_OTP_02: POST /api/v1/auth/forgot-password returns 200 with generic message for locked user (OWASP anti-enumeration)."""
     app = _make_otp_app(user_obj=_fake_user(is_active=False))
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         resp = await client.post("/api/v1/auth/forgot-password", json={"email": "staff@graphmind.ai"})
-    assert resp.status_code == 403
+    assert resp.status_code == 200
+    assert "Nếu email tồn tại trong hệ thống" in resp.json().get("message", "")
 
 
 @pytest.mark.asyncio

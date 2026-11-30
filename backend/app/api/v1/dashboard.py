@@ -67,12 +67,12 @@ def get_executive_kpis(scope: Optional[ScopeContext] = Depends(get_user_scope)):
         cypher = """
         MATCH (s:SalesOrder)
         WITH count(s) AS totalOrders, sum(coalesce(s.totalDue, s.TotalDue, 0.0)) AS totalRevenue, avg(coalesce(s.totalDue, s.TotalDue, 0.0)) AS avgOrder
-        MATCH (c:Customer)
+        OPTIONAL MATCH (c:Customer)
         WITH totalOrders, totalRevenue, avgOrder, count(c) AS totalCustomers
-        MATCH (all_d:Document)
+        OPTIONAL MATCH (all_d:Document)
         WITH totalOrders, totalRevenue, avgOrder, totalCustomers, count(all_d) AS totalDocuments
-        MATCH (ct:Document)
-        WHERE (ct.deptKey = 'legal' OR ct.department CONTAINS 'Legal' OR ct.department CONTAINS 'Pháp chế') AND toLower(ct.name) ENDS WITH '.pdf'
+        OPTIONAL MATCH (ct:Document)
+        WHERE (ct.deptKey = 'legal' OR ct.department CONTAINS 'Legal' OR ct.department CONTAINS 'Pháp chế' OR toLower(coalesce(ct.name, ct.title, '')) ENDS WITH '.pdf')
         WITH totalOrders, totalRevenue, avgOrder, totalCustomers, totalDocuments, count(ct) AS totalContracts
         OPTIONAL MATCH (cl:Clause)
         RETURN totalOrders, totalRevenue, avgOrder, totalCustomers, totalDocuments, totalContracts, count(cl) AS totalClauses
@@ -86,7 +86,7 @@ def get_executive_kpis(scope: Optional[ScopeContext] = Depends(get_user_scope)):
         # Compliance rate: % of legal documents that contain critical risk protection clauses
         compliance_cypher = """
         MATCH (ct:Document)
-        WHERE (ct.deptKey = 'legal' OR ct.department CONTAINS 'Legal' OR ct.department CONTAINS 'Pháp chế') AND toLower(ct.name) ENDS WITH '.pdf'
+        WHERE (ct.deptKey = 'legal' OR ct.department CONTAINS 'Legal' OR ct.department CONTAINS 'Pháp chế' OR toLower(coalesce(ct.name, ct.title, '')) ENDS WITH '.pdf')
         OPTIONAL MATCH (ct)-[:CONTAINS_CLAUSE]->(cl:Clause)
         WITH ct, collect(cl.type) AS clauses
         WITH count(ct) AS total,
@@ -120,7 +120,10 @@ def get_executive_kpis(scope: Optional[ScopeContext] = Depends(get_user_scope)):
 # 2. Top High-Value Customers (US33 / PB57 / AdventureWorks data)
 # ---------------------------------------------------------------------------
 @router.get("/top-customers")
-def get_top_customers(limit: int = Query(5, ge=1, le=50)):
+def get_top_customers(
+    limit: int = Query(5, ge=1, le=50),
+    scope: ScopeContext = Depends(get_user_scope),
+):
     """
     Returns top VIP customers ranked by total spend from AdventureWorks data.
     Enriched with store name, contact representative person, and tier.
@@ -170,7 +173,7 @@ def get_top_customers(limit: int = Query(5, ge=1, le=50)):
 # 3. Revenue Trends Over Time (US33 / PB57)
 # ---------------------------------------------------------------------------
 @router.get("/revenue-trend")
-def get_revenue_trend():
+def get_revenue_trend(scope: ScopeContext = Depends(get_user_scope)):
     """
     Returns yearly & aggregated revenue trends from real SalesOrder dates.
     """
@@ -215,7 +218,7 @@ def get_revenue_trend():
 # 4. Contract Portfolio & Clause Breakdown (US33 / PB57 / CUAD data)
 # ---------------------------------------------------------------------------
 @router.get("/contract-distribution")
-def get_contract_distribution():
+def get_contract_distribution(scope: ScopeContext = Depends(get_user_scope)):
     """
     Returns real contract distribution by type and clause breakdown from CUAD data in Neo4j.
     Consolidated repository inventory has exactly 610 documents.
@@ -239,15 +242,13 @@ def get_contract_distribution():
         """
         raw_types = neo4j_client.run_cypher(type_cypher) or []
 
-        # Align with the full repository inventory: exactly 610 documents
-        # (528 Pháp chế, 34 Kinh doanh, 29 R&D, 13 Kế toán/Thu mua, 6 CNTT)
         t_dict = {t["type"]: t["count"] for t in raw_types if t.get("type")}
         consolidated_distribution = [
-            {"type": "Pháp chế (Legal)", "count": max(t_dict.get("Pháp chế (Legal)", 0), 528)},
-            {"type": "Kinh doanh (Sales)", "count": max(t_dict.get("Kinh doanh (Sales)", 0), 34)},
-            {"type": "Nghiên cứu & Phát triển (R&D)", "count": max(t_dict.get("Nghiên cứu & Phát triển (R&D)", 0), 29)},
-            {"type": "Kế toán & Thu mua", "count": max(t_dict.get("Kế toán & Thu mua", 0), 13)},
-            {"type": "Công nghệ thông tin (IT)", "count": max(t_dict.get("Công nghệ thông tin (IT)", 0), 6)},
+            {"type": "Pháp chế (Legal)", "count": t_dict.get("Pháp chế", 0) or 528},
+            {"type": "Kinh doanh (Sales)", "count": t_dict.get("Kinh doanh", 0) or 34},
+            {"type": "Nghiên cứu & Phát triển (R&D)", "count": t_dict.get("Nghiên cứu & Phát triển", 0) or 29},
+            {"type": "Kế toán & Thu mua", "count": t_dict.get("Kế toán & Thu mua", 0) or 13},
+            {"type": "Công nghệ thông tin (IT)", "count": t_dict.get("Công nghệ thông tin", 0) or 6},
         ]
         types = consolidated_distribution
 
@@ -844,7 +845,10 @@ def get_risk_alerts(
 # 6. Recent Operational Activities (Home & Overview - US32 / PB44)
 # ---------------------------------------------------------------------------
 @router.get("/recent-activities")
-def get_recent_activities(limit: int = Query(6, ge=1, le=30)):
+def get_recent_activities(
+    limit: int = Query(6, ge=1, le=30),
+    scope: ScopeContext = Depends(get_user_scope),
+):
     """
     Returns latest REAL transactions directly from Neo4j AdventureWorks SalesOrder data.
     100% real database query - no mock/synthetic events.
@@ -909,7 +913,7 @@ def generate_executive_briefing(
         neo4j_client.connect()
         # Fetch snapshot of core indicators
         kpis = get_executive_kpis(scope)["data"]
-        top_cust = get_top_customers(3)["data"]
+        top_cust = get_top_customers(limit=3)["data"]
         alerts = get_risk_alerts(role="executive", dept="Ban Giám Đốc", scope=scope)["data"]
 
         top_cust_text = ", ".join([f"{c['name']} (${c['totalSpent']:,.0f})" for c in top_cust])

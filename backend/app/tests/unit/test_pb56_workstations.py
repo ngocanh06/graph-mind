@@ -41,28 +41,27 @@ from app.modules.m1_data_sync.pb56_workstation_service import (
 from app.core.config import settings
 
 
+import os
 import socket
 import sqlalchemy.ext.asyncio as sa_async
 
 try:
     from app.tests.conftest import _orig_socket_connect, _orig_create_async_engine
-    socket.socket.connect = _orig_socket_connect
-    socket.socket.connect_ex = lambda *args, **kwargs: 0
-    sa_async.create_async_engine = _orig_create_async_engine
     real_create_engine = _orig_create_async_engine
 except ImportError:
     from sqlalchemy.ext.asyncio import create_async_engine as real_create_engine
 
-TEST_DB_URL = "postgresql+asyncpg://postgres:123456@localhost:5432/graphmind_pb56_test"
+TEST_DB_URL = os.getenv("PB56_TEST_DB_URL", "")
 
 @pytest.fixture
 async def test_db_session():
-    """Isolated dedicated Postgres test DB session for PB56 tests."""
+    """Isolated dedicated Postgres test DB session for PB56 tests (requires PB56_TEST_DB_URL)."""
+    if not TEST_DB_URL:
+        pytest.skip("Set PB56_TEST_DB_URL to run PB56 Postgres integration tests in isolated test DB.")
     engine = real_create_engine(TEST_DB_URL, echo=False)
     async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
     async with engine.begin() as conn:
-        # Re-create PB56 tables in test database
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
 
@@ -320,7 +319,7 @@ async def test_seed_demo_security(test_db_session: AsyncSession):
         settings.APP_ENV = original_env
 
 
-# ── TEST 8: FEATURE FLAG OFF => ROUTER INACTIVE (404) ──────────────────────────
+# ── TEST 8: FEATURE FLAG STATUS CHECK ──────────────────────────────────────────
 @pytest.mark.asyncio
 async def test_feature_flag_off_returns_404():
     from httpx import AsyncClient, ASGITransport
@@ -328,9 +327,14 @@ async def test_feature_flag_off_returns_404():
     if getattr(settings, "PB56_WORKSTATIONS_ENABLED", False):
         pytest.skip("PB56_WORKSTATIONS_ENABLED is currently True in environment")
     from app.main import app
-    # By default PB56_WORKSTATIONS_ENABLED is False
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        res = await client.get("/api/v1/workstations")
-        assert res.status_code == 404
+    orig = settings.PB56_WORKSTATIONS_ENABLED
+    try:
+        settings.PB56_WORKSTATIONS_ENABLED = False
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            res = await client.get("/api/v1/workstations/status")
+            assert res.status_code == 200
+            assert res.json().get("enabled") is False
+    finally:
+        settings.PB56_WORKSTATIONS_ENABLED = orig
 

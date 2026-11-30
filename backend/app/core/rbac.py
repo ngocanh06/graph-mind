@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Optional, Set, List, Dict, Any, Tuple
 from fastapi import Depends, Header, HTTPException, Query, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from jose import JWTError
 from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -101,38 +102,81 @@ def resolve_resource_type(val: Any) -> str:
     """
     Resolves any department name, folder, key, doc dict, or path to one of the 5 canonical RESOURCE_TYPES:
     LEGAL, SALES, ACCOUNTING_PROCUREMENT, IT, RND.
+    Returns 'UNKNOWN' if department cannot be resolved (fail-closed).
     """
     if isinstance(val, dict):
+        payload = val.get("payload") if isinstance(val.get("payload"), dict) else {}
+
         # 0. Check ERP structured labels and types (Product, Customer, SalesOrder -> SALES; Vendor, PO -> ACCOUNTING_PROCUREMENT)
-        labels = val.get("_labels") or []
+        labels = val.get("_labels") or payload.get("_labels") or []
         if isinstance(labels, str):
             labels = [labels]
-        e_type = str(val.get("entity_type") or "")
+        e_type = str(val.get("entity_type") or payload.get("entity_type") or "")
         if any(l in ["Product", "ProductCategory", "ProductSubcategory", "Customer", "SalesOrder", "SalesOrderDetail"] for l in labels) or e_type in ["Product", "ProductCategory", "ProductSubcategory", "Customer", "SalesOrder", "SalesOrderDetail"]:
             return "SALES"
         if any(l in ["Vendor", "PurchaseOrder", "PurchaseOrderDetail", "Store", "Supplier"] for l in labels) or e_type in ["Vendor", "PurchaseOrder", "PurchaseOrderDetail", "Store", "Supplier"]:
             return "ACCOUNTING_PROCUREMENT"
-        if any(l in ["DocumentSummary", "SystemStats", "ContractPortfolio", "ComplianceReport", "CUAD"] for l in labels) or str(val.get("document_id", "")).startswith("SYSTEM-") or val.get("_id") in ["total-documents-summary", "portfolio-breakdown", "compliance-stats"]:
+        if any(l in ["DocumentSummary", "SystemStats", "ContractPortfolio", "ComplianceReport", "CUAD"] for l in labels) or str(val.get("document_id") or payload.get("document_id", "")).startswith("SYSTEM-") or val.get("_id") in ["total-documents-summary", "portfolio-breakdown", "compliance-stats"]:
             return "SALES"
 
-        dk = (val.get("deptKey") or val.get("dept_key") or "").strip().lower()
-        if dk in FOLDER_TO_RESOURCE:
-            return FOLDER_TO_RESOURCE[dk]
-        path = (val.get("storage_path") or val.get("file") or val.get("source_file") or "").strip().lower()
-        for f, res in FOLDER_TO_RESOURCE.items():
-            if f"/data/{f}" in path or f"\\data\\{f}" in path or f"/{f}/" in path:
-                return res
-        val = (
-            val.get("dept")
-            or val.get("department")
+        # Check explicit department fields FIRST (prevents filename 'Salesforce' spoofing Legal docs)
+        dept_val = (
+            val.get("department")
+            or payload.get("department")
+            or val.get("dept")
+            or payload.get("dept")
             or val.get("deptLabel")
+            or payload.get("deptLabel")
+            or val.get("deptKey")
+            or payload.get("deptKey")
+            or val.get("dept_key")
+            or payload.get("dept_key")
             or val.get("domain")
+            or payload.get("domain")
             or val.get("category")
-            or val.get("name")
-            or ""
+            or payload.get("category")
         )
+        if dept_val:
+            s_dept = str(dept_val).strip().lower()
+            if s_dept in FOLDER_TO_RESOURCE:
+                return FOLDER_TO_RESOURCE[s_dept]
+            for canonical in CANONICAL_RESOURCE_TYPES:
+                if canonical.lower() == s_dept:
+                    return canonical
+            if any(k in s_dept for k in ["legal", "pháp chế", "phap che", "cuad", "hợp đồng", "contract"]) or re.search(r"(?<![a-z0-9])nda(?![a-z0-9])", s_dept):
+                return "LEGAL"
+            if any(k in s_dept for k in ["sales", "kinh doanh", "kinh_doanh", "bán hàng", "ban hang", "order", "sản phẩm", "product", "hàng hóa", "khách hàng", "customer"]) or re.search(r"(?<![a-z0-9])crm(?![a-z0-9])", s_dept):
+                return "SALES"
+            if any(k in s_dept for k in ["accounting", "procurement", "kế toán", "ke toan", "thu mua", "thu_mua", "hóa đơn", "invoice", "công nợ", "vendor"]):
+                return "ACCOUNTING_PROCUREMENT"
+            if any(k in s_dept for k in ["công nghệ", "cong nghe", "cntt", "secops"]) or re.search(r"(?<![a-z0-9])it(?![a-z0-9])", s_dept):
+                return "IT"
+            if any(k in s_dept for k in ["r&d", "nghiên cứu", "nghien cuu"]) or re.search(r"(?<![a-z0-9])rnd(?![a-z0-9])", s_dept):
+                return "RND"
+
+        # Check storage path
+        path = (
+            val.get("storage_path")
+            or payload.get("storage_path")
+            or val.get("storagePath")
+            or payload.get("storagePath")
+            or val.get("file")
+            or payload.get("file")
+            or val.get("source_file")
+            or payload.get("source_file")
+            or ""
+        ).strip().lower()
+        for f, res in FOLDER_TO_RESOURCE.items():
+            if f"/data/{f}" in path or f"\\data\\{f}" in path or f"/{f}/" in path or f"\\{f}\\" in path:
+                return res
+
+        # If department and storage path are missing, FAIL-CLOSED (do not guess from filename)
+        return "UNKNOWN"
 
     s = str(val or "").strip()
+    if not s:
+        return "UNKNOWN"
+
     s_upper = s.upper()
     if s_upper in CANONICAL_RESOURCE_TYPES:
         return s_upper
@@ -148,7 +192,7 @@ def resolve_resource_type(val: Any) -> str:
         return "IT"
     if any(k in s_lower for k in ["r&d", "nghiên cứu", "nghien cuu"]) or re.search(r"(?<![a-z0-9])rnd(?![a-z0-9])", s_lower):
         return "RND"
-    return "LEGAL"
+    return "UNKNOWN"
 
 
 def check_data_scope_permission(query: str, role: str, scope: Optional[Any] = None) -> Tuple[bool, Optional[str]]:
@@ -213,38 +257,109 @@ def normalize_role_key(role: Optional[str]) -> str:
     return ROLE_STANDARD
 
 
-def filter_graph_entities_by_scope(entities: List[Dict[str, Any]], role: str) -> List[Dict[str, Any]]:
-    """Lọc danh sách các node thực thể Neo4j trả về tuân thủ Data Scope của role"""
+def filter_graph_entities_by_scope(
+    entities: List[Dict[str, Any]],
+    role: str,
+    scope: Optional[Any] = None
+) -> List[Dict[str, Any]]:
+    """
+    Lọc danh sách các node thực thể Neo4j trả về tuân thủ RBAC, Department Scope và Data Classification.
+    Fail-closed khi thiếu metadata phòng ban/phân loại trên các thực thể tài liệu/hợp đồng nhạy cảm.
+    """
     canonical_role = normalize_role_key(role)
-    if is_privileged_role(canonical_role):
+    if (scope and getattr(scope, "is_unrestricted", False)) or is_privileged_role(canonical_role):
         return entities
 
-    allowed = ALLOWED_ENTITY_LABELS.get(canonical_role, ALLOWED_ENTITY_LABELS[ROLE_STANDARD])
+    allowed_labels = ALLOWED_ENTITY_LABELS.get(canonical_role, ALLOWED_ENTITY_LABELS[ROLE_STANDARD])
+
+    if scope and getattr(scope, "allowed_resources", None):
+        allowed_res = set(scope.allowed_resources)
+    else:
+        allowed_depts = ROLE_DEPARTMENT_SCOPE.get(canonical_role, ROLE_DEPARTMENT_SCOPE[ROLE_STANDARD])
+        if "ALL" in allowed_depts:
+            return entities
+        allowed_res = {FOLDER_TO_RESOURCE.get(d.lower(), d.upper()) for d in allowed_depts if d.lower() in FOLDER_TO_RESOURCE}
+        if canonical_role == ROLE_STANDARD:
+            allowed_res = {"SALES", "RND"}
+
     filtered = []
     for ent in entities:
+        # 0. Exclude failed or invalid staging journal nodes (Task 2 fail-closed)
+        if ent.get("status") == "FAILED" or ent.get("op_stage") == "TERMINAL_FAILED":
+            continue
+
         labels = ent.get("_labels") or []
         if isinstance(labels, str):
             labels = [labels]
-        # Employee excluded for both Standard User and Knowledge Manager
+
+        # 1. Label exclusions
         if "Employee" in labels and canonical_role in [ROLE_STANDARD, ROLE_MANAGER]:
             continue
-        # Vendor/Company excluded for Standard Sales User
         if any(l in ["Vendor", "Company"] for l in labels) and canonical_role == ROLE_STANDARD:
             continue
-        # Must have at least one allowed label
-        if labels and not any(l in allowed for l in labels):
+        if labels and not any(l in allowed_labels for l in labels):
             continue
-        filtered.append(ent)
+
+        # 2. Classification check (Fail-closed)
+        classification = str(
+            ent.get("classification")
+            or ent.get("classification_level")
+            or ent.get("security_level")
+            or ""
+        ).strip().upper()
+
+        allowed_cls = getattr(scope, "allowed_classifications", None) if scope else None
+        if not allowed_cls:
+            if canonical_role in [ROLE_EXECUTIVE, ROLE_MANAGER]:
+                allowed_cls = {"PUBLIC", "INTERNAL", "RESTRICTED", "CONFIDENTIAL"}
+            else:
+                allowed_cls = {"PUBLIC", "INTERNAL"}
+
+        is_doc_entity = any(l in ["Document", "Contract", "Clause", "File"] for l in labels)
+        if classification:
+            if classification not in allowed_cls:
+                continue
+        elif is_doc_entity:
+            continue
+
+        if classification == "PUBLIC":
+            filtered.append(ent)
+            continue
+
+        # 3. Department / Resource Type check (Fail-closed)
+        is_doc_entity = any(l in ["Document", "Contract", "Clause", "File"] for l in labels)
+        node_dept = (
+            ent.get("department")
+            or ent.get("dept")
+            or ent.get("deptKey")
+            or ent.get("dept_key")
+            or ent.get("domain")
+            or ""
+        )
+        storage_path = ent.get("storagePath") or ent.get("storage_path") or ""
+
+        # Sensitive document/clause/storage nodes missing department must fail-closed (chặn node chỉ có storagePath mà thiếu department)
+        if (is_doc_entity or storage_path) and not node_dept:
+            continue
+
+        res_type = resolve_resource_type(ent)
+        if not res_type or res_type == "UNKNOWN":
+            continue
+
+        if res_type in allowed_res:
+            filtered.append(ent)
+
     return filtered
 
 
 def filter_graph_data_by_scope(
     nodes: List[Dict[str, Any]],
     relationships: List[Dict[str, Any]],
-    role: str
+    role: str,
+    scope: Optional[Any] = None
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """Lọc cả node và quan hệ Neo4j theo phân quyền RBAC của role (loại bỏ cạnh treo)."""
-    filtered_nodes = filter_graph_entities_by_scope(nodes, role)
+    filtered_nodes = filter_graph_entities_by_scope(nodes, role, scope=scope)
     allowed_ids = {n["_id"] for n in filtered_nodes if "_id" in n}
     filtered_rels = []
     for r in relationships:
@@ -287,6 +402,8 @@ DEPT_CANONICAL: Dict[str, str] = {
     # Legal / Pháp chế
     "pháp chế": "legal",
     "legal": "legal",
+    "pháp chế (legal)": "legal",
+    "phap che": "legal",
     "pháp chế & r&d": "legal",
     "phòng pháp chế": "legal",
     "phòng pháp chế & hợp đồng": "legal",
@@ -294,6 +411,7 @@ DEPT_CANONICAL: Dict[str, str] = {
     # Sales / Kinh doanh
     "kinh doanh": "sales",
     "sales": "sales",
+    "kinh doanh (sales)": "sales",
     "bán hàng": "sales",
     "bán hàng (sales)": "sales",
     "phòng kinh doanh": "sales",
@@ -307,6 +425,7 @@ DEPT_CANONICAL: Dict[str, str] = {
     "công nghệ / it": "it",
     "công nghệ thông tin": "it",
     "it": "it",
+    "cntt": "it",
     "phòng cntt": "it",
     "khối công nghệ, dữ liệu & quản trị tri thức": "it",
     "it_admin": "it",
@@ -318,10 +437,14 @@ DEPT_CANONICAL: Dict[str, str] = {
     "ops": "operations",
     # R&D
     "r&d": "rnd",
+    "rnd": "rnd",
     "nghiên cứu": "rnd",
-    # Accounting / Tài chính
+    # Accounting / Tài chính / Thu mua
     "kế toán": "accounting",
     "accounting": "accounting",
+    "accounting_procurement": "accounting",
+    "kế toán / thu mua": "accounting",
+    "thu mua": "accounting",
     "phòng kế toán & tài chính": "accounting",
     # HR / Nhân sự
     "nhân sự": "hr",
@@ -364,11 +487,11 @@ USER_ALIASES: Dict[str, str] = {
 
 
 def normalize_dept(dept: Optional[str]) -> str:
-    """Normalize raw department string into canonical department key."""
+    """Normalize raw department string into canonical department key. Fail-closed on empty/unknown."""
     if not dept:
-        return "all"
+        return "unknown"
     d = dept.strip().lower()
-    return DEPT_CANONICAL.get(d, d)
+    return DEPT_CANONICAL.get(d, "unknown")
 
 
 @dataclass
@@ -386,9 +509,9 @@ class ScopeContext:
         return self.canonical_dept
 
     def is_department_allowed(self, target_dept: Optional[str]) -> bool:
-        """Check if access to target department data is permitted under Admin RBAC."""
+        """Check if access to target department data is permitted under Admin RBAC (fail-closed)."""
         if not target_dept or str(target_dept).upper() in ("ALL", "ALL_DEPARTMENTS"):
-            return True
+            return self.is_unrestricted and "*" in self.allowed_depts
         if self.is_unrestricted and "*" in self.allowed_depts:
             return True
         d_lower = target_dept.strip().lower()
@@ -469,87 +592,270 @@ class ScopeContext:
         return filtered
 
 
+@dataclass
+class ACLFilter:
+    scope: ScopeContext
+    is_unrestricted: bool
+    allowed_depts: Set[str]
+    allowed_classifications: Set[str]
+    can_view_sensitive: bool
+    qdrant_filter: Optional[Dict[str, Any]] = None
+    cypher_where: str = "1=1"
+    shadow_mode: bool = False
+    shadow_blocked_events: List[Dict[str, Any]] = field(default_factory=list)
+
+    def _block_or_shadow(self, reason: str, payload: Dict[str, Any]) -> bool:
+        """Helper to enforce hard block and record shadow blocked event if shadow mode active."""
+        if self.shadow_mode:
+            actor = getattr(self.scope.user, "user_id", None) if self.scope and self.scope.user else None
+            res_id = (
+                payload.get("logical_chunk_id")
+                or payload.get("id")
+                or payload.get("doc_id")
+                or payload.get("document_id")
+                or payload.get("source_file")
+                or payload.get("name")
+                or "unknown"
+            )
+            self.shadow_blocked_events.append({
+                "actor_id": actor,
+                "resource_id": str(res_id),
+                "resource_type": "DOCUMENT_CHUNK",
+                "reason": reason,
+                "payload": payload,
+            })
+        return False  # Strict fail-closed: NEVER loosen main path, even in shadow mode!
+
+    def matches_payload(self, payload: Dict[str, Any]) -> bool:
+        """Evaluates whether an arbitrary node, document, or chunk payload passes this ACL filter (fail-closed)."""
+        if self.is_unrestricted:
+            return True
+
+        if not isinstance(payload, dict):
+            return False
+
+        # 1. Classification check (strict fail-closed allowlist)
+        raw_cls = payload.get("classification") or payload.get("classification_level")
+        if not raw_cls:
+            return self._block_or_shadow("Missing classification metadata (fail-closed)", payload)
+
+        classification = str(raw_cls).strip().upper()
+        if classification not in self.allowed_classifications:
+            return self._block_or_shadow(
+                f"Classification '{classification}' not allowed for role {self.scope.role} (allowed: {self.allowed_classifications})",
+                payload
+            )
+
+        if classification == "PUBLIC":
+            return True
+
+        # 2. ERP structured datasets (SalesOrder, Customer -> SALES; Vendor, PO -> ACCOUNTING_PROCUREMENT)
+        if payload.get("source") == "adventureworks" or "entity_type" in payload:
+            e_type = str(payload.get("entity_type", ""))
+            if e_type in ["Vendor", "PurchaseOrder", "PurchaseOrderDetail"]:
+                if "ACCOUNTING_PROCUREMENT" not in self.scope.allowed_resources:
+                    return self._block_or_shadow(f"ERP entity {e_type} requires ACCOUNTING_PROCUREMENT", payload)
+                return True
+            if ("SALES" not in self.scope.allowed_resources) and ("RND" not in self.scope.allowed_resources):
+                return self._block_or_shadow(f"ERP entity {e_type} requires SALES or RND", payload)
+            return True
+
+        # 3. Department matching (fail-closed using canonical keys)
+        raw_dept = (
+            payload.get("department_key")
+            or payload.get("dept_key")
+            or payload.get("deptKey")
+            or payload.get("department_id")
+            or payload.get("department")
+            or payload.get("dept")
+            or payload.get("domain")
+        )
+
+        if not raw_dept:
+            spath = payload.get("storage_path") or payload.get("storagePath") or payload.get("file") or payload.get("source_file")
+            if spath:
+                from app.core.central_storage import resolve_canonical_dept
+                raw_dept = resolve_canonical_dept(str(spath))
+                if raw_dept == "unknown":
+                    return self._block_or_shadow("Unknown department from storage path", payload)
+            else:
+                return self._block_or_shadow("Missing department metadata (fail-closed)", payload)
+
+        canon_dept = normalize_dept(str(raw_dept))
+        if canon_dept == "unknown":
+            return self._block_or_shadow(f"Unrecognized department '{raw_dept}'", payload)
+
+        # Common and public resources are accessible across all departments
+        if canon_dept in ("common", "public", "general"):
+            return True
+
+        if canon_dept not in self.allowed_depts and not (self.is_unrestricted and "*" in self.allowed_depts):
+            return self._block_or_shadow(
+                f"Department '{canon_dept}' not in user allowed departments {self.allowed_depts}",
+                payload
+            )
+
+        return True
+
+
+def build_acl_filter(scope: ScopeContext, shadow_mode: Optional[bool] = None) -> ACLFilter:
+    """
+    Constructs centralized, multi-engine ACL filters for Qdrant, Neo4j, and in-memory evaluation.
+    Enforces Least Privilege and Department Isolation (fail-closed).
+    Supports ACL_SHADOW_MODE for audit-only shadow execution without dropping chunks.
+    """
+    if shadow_mode is None:
+        try:
+            from app.core.config import settings
+            shadow_mode = bool(getattr(settings, "ACL_SHADOW_MODE", False))
+        except Exception:
+            shadow_mode = False
+
+    if scope.is_unrestricted and "*" in scope.allowed_depts:
+        return ACLFilter(
+            scope=scope,
+            is_unrestricted=True,
+            allowed_depts={"*"},
+            allowed_classifications={"PUBLIC", "INTERNAL", "RESTRICTED", "CONFIDENTIAL"},
+            can_view_sensitive=True,
+            qdrant_filter=None,
+            cypher_where="1=1",
+            shadow_mode=shadow_mode,
+        )
+
+    # Determine if user has can_view_sensitive permission (Least Privilege: Executive and Managers only)
+    can_view_sensitive = (
+        scope.is_unrestricted
+        or scope.role.upper() in ("EXECUTIVE", "ADMIN", "DEPARTMENT_MANAGER", "KNOWLEDGE_MANAGER", "MANAGER")
+    )
+    if scope.role.upper() in ("STANDARD", "STANDARD_USER"):
+        can_view_sensitive = False
+
+    allowed_classifications = {"PUBLIC", "INTERNAL"}
+    if can_view_sensitive:
+        allowed_classifications.add("RESTRICTED")
+        allowed_classifications.add("CONFIDENTIAL")
+
+    # Task 3: Filter using standardized canonical department_key / department_id
+    # Never match on unstructured localized display strings!
+    canon_keys: Set[str] = set()
+    for d in scope.allowed_depts:
+        k = normalize_dept(d)
+        if k != "unknown":
+            canon_keys.add(k)
+        else:
+            canon_keys.add(d.strip().lower())
+
+    # Confirm COMMON and PUBLIC are in allowlist of all users
+    canon_keys.add("common")
+    canon_keys.add("public")
+    canon_keys.add("general")
+
+    # Strict positive allowlist for Qdrant (fail-closed, canonical key)
+    must_conditions = [
+        {"key": "department_key", "match": {"any": sorted(canon_keys)}},
+        {"key": "classification", "match": {"any": sorted(allowed_classifications)}},
+    ]
+
+    qdrant_filter: Dict[str, Any] = {
+        "must": must_conditions,
+    }
+
+    cypher_dept_list = [f"'{k}'" for k in sorted(canon_keys)]
+    cypher_cls_list = [f"'{c.upper()}'" for c in sorted(allowed_classifications)]
+    cypher_where = f"toLower(coalesce(n.deptKey, n.department_id, n.domain, '')) IN [{', '.join(cypher_dept_list)}] AND toUpper(n.classification) IN [{', '.join(cypher_cls_list)}]"
+
+    # NOTE: shadow_mode NEVER loosens qdrant_filter or cypher_where pre-filters.
+    # Pre-filtering remains strictly enforcing; shadow events are recorded for in-memory checks.
+
+    return ACLFilter(
+        scope=scope,
+        is_unrestricted=False,
+        allowed_depts=scope.allowed_depts,
+        allowed_classifications=allowed_classifications,
+        can_view_sensitive=can_view_sensitive,
+        qdrant_filter=qdrant_filter,
+        cypher_where=cypher_where,
+        shadow_mode=shadow_mode,
+    )
+
+
+async def record_acl_shadow_block(
+    db: Any,
+    *,
+    actor_id: Optional[uuid.UUID],
+    resource_type: str,
+    resource_id: str,
+    reason: str,
+    query: Optional[str] = None
+) -> None:
+    """Records would-be blocked query or chunk in PostgreSQL audit_logs (action=ACL_SHADOW_BLOCKED)."""
+    try:
+        from app.db.postgres.models.audit_log import AuditLog
+        entry = AuditLog(
+            action="ACL_SHADOW_BLOCKED",
+            actor_id=actor_id,
+            resource_type=resource_type,
+            resource_id=resource_id[:150] if resource_id else None,
+            status="SHADOW_PERMITTED",
+            detail=f"Shadow blocked: {reason} | query={query or ''}"[:500]
+        )
+        db.add(entry)
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).warning(f"[ACL Shadow] Failed to record shadow audit event: {e}")
+
+
 # ── User Resolution Helper ───────────────────────────────────────────────────
 async def get_request_user(
     auth_header: Optional[HTTPAuthorizationCredentials] = Depends(security_bearer),
-    x_user_id: Optional[str] = Header(None),
-    x_user_email: Optional[str] = Header(None),
-    x_user_name: Optional[str] = Header(None),
-    x_user_dept: Optional[str] = Header(None),
-    user_id: Optional[str] = Query(None),
     db: AsyncSession = Depends(get_db),
 ) -> User:
     """
-    Unified resolver for requesting user:
-    1. JWT Bearer token
-    2. X-User-Id / Query user_id
-    3. X-User-Email
-    4. X-User-Name
-    5. Default fallback to executive user
+    Unified strict resolver for requesting user:
+    1. Validates JWT Bearer token
+    2. Looks up user by sub in DB
+    3. Verifies active and non-locked status
+    Fail-closed: returns 401 if token is missing or invalid.
+    Client-side spoofing headers (X-User-Id, X-User-Role, etc.) are strictly forbidden.
     """
-    u = None
-
-    # 1. Bearer Token
-    if auth_header and auth_header.credentials:
-        try:
-            payload = decode_access_token(auth_header.credentials)
-            if payload and "sub" in payload:
-                uid = uuid.UUID(payload["sub"])
-                res = await db.execute(select(User).where(User.user_id == uid))
-                u = res.scalar_one_or_none()
-        except Exception:
-            pass
-
-    # 2. X-User-Id / Query user_id
-    if not u:
-        uid_candidate = x_user_id or user_id
-        if uid_candidate:
-            try:
-                uid = uuid.UUID(uid_candidate)
-                res = await db.execute(select(User).where(User.user_id == uid))
-                u = res.scalar_one_or_none()
-            except (ValueError, TypeError):
-                pass
-
-    # 3. X-User-Email
-    if not u and x_user_email:
-        clean_email = x_user_email.strip().lower()
-        clean_email = USER_ALIASES.get(clean_email, clean_email)
-        res = await db.execute(
-            select(User).where(
-                User.email.ilike(clean_email),
-                User.deleted_at.is_(None),
-            )
-        )
-        u = res.scalar_one_or_none()
-
-    # 4. X-User-Name
-    if not u and x_user_name:
-        clean_name = x_user_name.strip().lower()
-        clean_name = USER_ALIASES.get(clean_name, clean_name)
-        res = await db.execute(
-            select(User).where(
-                or_(
-                    User.username.ilike(clean_name),
-                    User.email.ilike(f"%{clean_name}%"),
-                ),
-                User.deleted_at.is_(None),
-            )
-        )
-        u = res.scalar_one_or_none()
-
-    # 5. Default fallback to first active user (exec)
-    if not u:
-        res = await db.execute(select(User).where(User.deleted_at.is_(None)).order_by(User.created_at.asc()).limit(1))
-        u = res.scalar_one_or_none()
-
-    if not u:
+    if not auth_header or not auth_header.credentials:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Chưa xác định được tài khoản người dùng.",
+            detail="Yêu cầu xác thực tài khoản (Thiếu Bearer Token).",
         )
 
-    if u.deleted_at is not None:
+    try:
+        payload = decode_access_token(auth_header.credentials)
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token không hợp lệ hoặc đã hết hạn.",
+        )
+
+    if not payload or "sub" not in payload:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token không hợp lệ hoặc đã hết hạn.",
+        )
+
+    try:
+        uid = uuid.UUID(payload["sub"])
+    except (ValueError, TypeError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token subject không hợp lệ.",
+        )
+
+    res = await db.execute(
+        select(User).where(
+            User.user_id == uid,
+            User.deleted_at.is_(None)
+        )
+    )
+    u = res.scalar_one_or_none()
+
+    if not u:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Tài khoản không tồn tại trong hệ thống.",
@@ -576,25 +882,25 @@ async def get_request_user(
 # ── Scope Context Dependency ─────────────────────────────────────────────────
 async def get_user_scope(
     user: User = Depends(get_request_user),
-    x_user_role: Optional[str] = Header(None),
-    x_user_dept: Optional[str] = Header(None),
     db: AsyncSession = Depends(get_db),
 ) -> ScopeContext:
     """
-    Computes effective ScopeContext for current request dynamically reading Granular RBAC Matrix.
+    Computes effective ScopeContext strictly from database User and Granular RBAC Matrix.
+    Client-side role/department header spoofing is strictly prohibited.
     """
-    user_role = (x_user_role or user.role or "").strip()
+    user_role = (user.role or "").strip()
     try:
         from app.modules.m6_admin_security.rbac_matrix_service import normalize_role_code
         role_code = normalize_role_code(user_role)
     except Exception:
         role_code = "STANDARD_USER"
 
-    is_admin = role_code == "ADMIN" or (not x_user_role and getattr(user, "is_superuser", False))
+    is_admin = role_code == "ADMIN" or getattr(user, "is_superuser", False)
     is_exec = role_code == "EXECUTIVE"
-    is_unrestricted = is_admin or is_exec
+    # TODO(P4): Separate SoD for IT Admin vs Executive; Admin currently retains legacy unrestricted knowledge access.
+    is_unrestricted = is_exec or is_admin
 
-    # Resolve Department Name
+    # Resolve Department Name strictly from DB
     dept_name = None
     if getattr(user, "department_id", None):
         dept_res = await db.execute(
@@ -605,40 +911,53 @@ async def get_user_scope(
         if row:
             dept_name = row[0]
 
-    if x_user_dept:
-        try:
-            x_user_dept = urllib.parse.unquote(x_user_dept)
-        except Exception:
-            pass
-
-    effective_dept = x_user_dept or dept_name or "Ban Giám Đốc"
+    effective_dept = dept_name or ("Ban Giám Đốc" if is_exec else "Kinh doanh")
     canonical = normalize_dept(effective_dept)
 
     # Dynamically read policies from PostgreSQL knowledge_access_policies
     allowed_resources = set()
     try:
         from app.modules.m6_admin_security.rbac_matrix_model import KnowledgeAccessPolicy
+        from app.modules.m6_admin_security.rbac_matrix_service import normalize_dept_code
+        user_dept_code = normalize_dept_code(effective_dept)
+
         stmt = select(KnowledgeAccessPolicy).where(
-            KnowledgeAccessPolicy.role_code == role_code
+            KnowledgeAccessPolicy.role_code == role_code,
+            KnowledgeAccessPolicy.department_code.in_([user_dept_code, "ALL"]),
         )
         res = await db.execute(stmt)
         policies = res.scalars().all()
         if not policies:
             from app.modules.m6_admin_security.rbac_matrix_service import seed_default_matrix
-            policies = await seed_default_matrix(db)
-            policies = [p for p in policies if p.role_code == role_code]
+            all_seeded = await seed_default_matrix(db)
+            policies = [
+                p for p in all_seeded
+                if p.role_code == role_code and p.department_code in (user_dept_code, "ALL")
+            ]
 
-        allowed_resources = {p.resource_type for p in policies if p.can_query}
+        dept_policies = [p for p in policies if p.department_code == user_dept_code]
+        effective_policies = dept_policies if dept_policies else policies
+        allowed_resources = {p.resource_type for p in effective_policies if p.can_query}
+
+        if not allowed_resources and role_code == "STANDARD_USER":
+            user_res = FOLDER_TO_RESOURCE.get(canonical)
+            if user_res:
+                allowed_resources = {user_res}
     except Exception as e:
-        # Fallback to standard defaults
+        # Fallback strictly fail-closed based on user department
         if is_unrestricted:
             allowed_resources = set(CANONICAL_RESOURCE_TYPES)
-        elif role_code == "DEPARTMENT_MANAGER":
-            allowed_resources = {"SALES", "ACCOUNTING_PROCUREMENT", "IT", "RND"}
         else:
-            allowed_resources = {"SALES", "IT", "RND"}
+            user_res = FOLDER_TO_RESOURCE.get(canonical)
+            allowed_resources = {user_res} if user_res else set()
 
     allowed_depts = {RESOURCE_TO_FOLDER[r] for r in allowed_resources if r in RESOURCE_TO_FOLDER}
+    if "accounting_procurement" in allowed_depts:
+        allowed_depts.add("accounting")
+    # Task 3: Standard user allowlist includes common/public/general
+    allowed_depts.add("common")
+    allowed_depts.add("public")
+    allowed_depts.add("general")
     if is_unrestricted:
         allowed_depts.add("*")
 

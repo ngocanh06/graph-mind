@@ -9,8 +9,12 @@
  */
 import { useState, useEffect, useRef, useCallback } from "react";
 
-const API = "http://127.0.0.1:5000/api/v1/sync/file-watcher/events?limit=50";
-const SSE_URL = "http://127.0.0.1:5000/api/v1/sync/file-watcher/stream";
+const API_ORIGIN = (
+  (typeof import.meta !== "undefined" && import.meta.env?.VITE_API_BASE) ||
+  "http://127.0.0.1:5000"
+).replace(/\/+$/, "");
+const API = `${API_ORIGIN}/api/v1/sync/file-watcher/events?limit=50`;
+const SSE_URL = `${API_ORIGIN}/api/v1/sync/file-watcher/stream`;
 const POLL_MS = 2500;
 const STORAGE_KEY = "graphmind_read_notifications";
 
@@ -82,8 +86,12 @@ export function useWatcherEvents() {
     let alive = true;
 
     const poll = async () => {
+      const token = typeof localStorage !== "undefined" ? localStorage.getItem("aegis_token") : null;
+      if (!token) return;
       try {
-        const res = await fetch(API);
+        const res = await fetch(API, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
         if (!res.ok || !alive) return;
         const data = await res.json();
         const list = data.events || [];
@@ -115,13 +123,15 @@ export function useWatcherEvents() {
     };
   }, [triggerEventReceived]);
 
-  // 2. Realtime SSE Connection for instantaneous 0ms push
+  // 2. Realtime SSE Connection for instantaneous 0ms push (only when authenticated)
   useEffect(() => {
     if (typeof window === "undefined" || !window.EventSource) return;
+    const token = typeof localStorage !== "undefined" ? localStorage.getItem("aegis_token") : null;
+    if (!token) return;
 
     let sse;
     try {
-      sse = new EventSource(SSE_URL);
+      sse = new EventSource(`${SSE_URL}?token=${encodeURIComponent(token)}`);
       sse.onmessage = (event) => {
         try {
           if (!event.data || event.data.trim().startsWith(":")) return;

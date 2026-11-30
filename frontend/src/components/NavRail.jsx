@@ -1,4 +1,5 @@
 import React from "react";
+import { ENTERPRISE_ROLES } from "../data/roles";
 
 function normalizeNavRole(r) {
   if (!r) return "executive";
@@ -315,7 +316,7 @@ export default function NavRail({
                 {isVi ? "Hệ thống ổn định" : "System Nominal"}
               </div>
               <div style={{ fontSize: 9.5, color: "var(--text-4)", lineHeight: 1.2 }}>
-                {isVi ? "247 nguồn đã kết nối" : "247 sources connected"}
+                {isVi ? "Neo4j · Qdrant · Ollama" : "Neo4j · Qdrant · Ollama"}
               </div>
             </div>
           )}

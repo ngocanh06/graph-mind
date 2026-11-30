@@ -95,7 +95,32 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
 
 
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
-  const [isPb56Enabled, setIsPb56Enabled] = useState(true);
+  const [isPb56Enabled, setIsPb56Enabled] = useState(false);
+  const [llmopsData, setLlmopsData] = useState(null);
+  const [llmopsLoading, setLlmopsLoading] = useState(false);
+
+  const loadLlmops = useCallback(async () => {
+    setLlmopsLoading(true);
+    try {
+      const token = typeof localStorage !== "undefined" ? localStorage.getItem("aegis_token") : null;
+      const apiOrigin = ((typeof import.meta !== "undefined" && import.meta.env?.VITE_API_BASE) || "http://127.0.0.1:5000").replace(/\/+$/, "");
+      const res = await fetch(`${apiOrigin}/api/llmops`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setLlmopsData(json.data || json);
+      }
+    } catch {
+      // ignore transient telemetry errors
+    } finally {
+      setLlmopsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === "llmops") loadLlmops();
+  }, [activeTab, loadLlmops]);
 
   useEffect(() => {
     fetchPb56Status()
@@ -301,6 +326,7 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
     },
     { id: "roles", label: isVi ? "Người dùng & Vai trò" : "Users & Role Personas", icon: Users },
     { id: "audit", label: isVi ? "Nhật ký Kiểm toán" : "Audit Trail", icon: ClipboardList },
+    { id: "llmops", label: isVi ? "LLMOps & Hiệu năng AI" : "LLMOps & AI Telemetry", icon: Server },
   ];
 
   return (
@@ -359,40 +385,24 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
                 ))}
               </select>
             </div>
-            {(addForm.role === "knowledge_manager" || addForm.role === "standard") ? (
-              <div style={{ marginBottom: 20 }}>
-                <label style={{ fontSize: 12, fontWeight: 600, color: "var(--text-3)", display: "block", marginBottom: 5 }}>
-                  Phòng ban (Department)
-                </label>
-                <select
-                  value={addForm.department_code || "SALES"}
-                  onChange={e => setAddForm(f => ({ ...f, department_code: e.target.value }))}
-                  style={{
-                    width: "100%", padding: "9px 12px", background: "var(--surface-2)",
-                    border: "1px solid var(--border)", borderRadius: "var(--r-sm)",
-                    color: "var(--text-1)", fontSize: 13
-                  }}
-                >
-                  {DEPARTMENT_OPTIONS.map(({ value, label }) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
-              </div>
-            ) : (
-              <div style={{ marginBottom: 20 }}>
-                <label style={{ fontSize: 12, fontWeight: 600, color: "var(--text-3)", display: "block", marginBottom: 5 }}>
-                  Phòng ban (Department)
-                </label>
-                <div style={{
-                  padding: "9px 12px", background: "var(--surface-2)", border: "1px solid var(--border)",
-                  borderRadius: "var(--r-sm)", color: "#2563eb", fontSize: 13, display: "flex", alignItems: "center", gap: 8,
-                  fontWeight: 600
-                }}>
-                  <span>🌐 Toàn công ty (Global)</span>
-                  <span style={{ fontSize: 11, color: "var(--text-4)", fontWeight: 400 }}>(Quyền xuyên suốt toàn hệ thống)</span>
-                </div>
-              </div>
-            )}
+            <div style={{ marginBottom: 20 }}>
+              <label style={{ fontSize: 12, fontWeight: 600, color: "var(--text-3)", display: "block", marginBottom: 5 }}>
+                Phòng ban (Department)
+              </label>
+              <select
+                value={addForm.department_code || "SALES"}
+                onChange={e => setAddForm(f => ({ ...f, department_code: e.target.value }))}
+                style={{
+                  width: "100%", padding: "9px 12px", background: "var(--surface-2)",
+                  border: "1px solid var(--border)", borderRadius: "var(--r-sm)",
+                  color: "var(--text-1)", fontSize: 13
+                }}
+              >
+                {DEPARTMENT_OPTIONS.map(({ value, label }) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </div>
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
               <Button variant="ghost" size="sm" onClick={() => setShowAddModal(false)}>Hủy</Button>
               <Button variant="primary" size="sm" onClick={handleAddUser}>Tạo tài khoản</Button>
@@ -626,54 +636,34 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
                             {u.email}
                           </td>
                           <td style={{ padding: "12px 16px" }}>
-                            {(role === "it_admin" || role === "executive") ? (
-                              <span
-                                style={{
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  gap: 6,
-                                  padding: "4px 10px",
-                                  borderRadius: "12px",
-                                  fontSize: 11,
-                                  fontWeight: 700,
-                                  background: "rgba(59, 130, 246, 0.1)",
-                                  color: "#2563eb",
-                                  border: "1px solid rgba(59, 130, 246, 0.25)",
-                                  whiteSpace: "nowrap",
-                                }}
-                              >
-                                🌐 Toàn công ty (Global)
-                              </span>
-                            ) : (
-                              <select
-                                disabled={isLocked}
-                                value={
-                                  u.department_code || (
-                                    u.department_name && u.department_name.toLowerCase().includes("legal") ? "LEGAL" :
-                                    u.department_name && u.department_name.toLowerCase().includes("pháp chế") ? "LEGAL" :
-                                    u.department_name && (u.department_name.toLowerCase().includes("accounting") || u.department_name.toLowerCase().includes("kế toán")) ? "FINANCE" :
-                                    u.department_name && (u.department_name.toLowerCase().includes("it") || u.department_name.toLowerCase().includes("công nghệ")) ? "IT" :
-                                    u.department_name && (u.department_name.toLowerCase().includes("r&d") || u.department_name.toLowerCase().includes("rnd")) ? "RND" :
-                                    "SALES"
-                                  )
-                                }
-                                onChange={(e) => handleDepartmentChange(u, e.target.value)}
-                                style={{
-                                  padding: "5px 8px",
-                                  borderRadius: "var(--r-xs)",
-                                  fontSize: 12,
-                                  fontWeight: 600,
-                                  background: "var(--surface-2)",
-                                  border: "1px solid var(--border)",
-                                  color: "var(--text-1)",
-                                  cursor: isLocked ? "not-allowed" : "pointer",
-                                }}
-                              >
-                                {DEPARTMENT_OPTIONS.map(({ value, label }) => (
-                                  <option key={value} value={value}>{label}</option>
-                                ))}
-                              </select>
-                            )}
+                            <select
+                              disabled={isLocked}
+                              value={
+                                (u.department_code === "FINANCE" ? "ACCOUNTING_PROCUREMENT" : u.department_code) || (
+                                  u.department_name && (u.department_name.toLowerCase().includes("giám đốc") || u.department_name.toLowerCase().includes("board") || u.department_name.toLowerCase().includes("executive")) ? "BOARD" :
+                                  u.department_name && (u.department_name.toLowerCase().includes("legal") || u.department_name.toLowerCase().includes("pháp chế")) ? "LEGAL" :
+                                  u.department_name && (u.department_name.toLowerCase().includes("accounting") || u.department_name.toLowerCase().includes("kế toán") || u.department_name.toLowerCase().includes("thu mua")) ? "ACCOUNTING_PROCUREMENT" :
+                                  u.department_name && (u.department_name.toLowerCase().includes("it") || u.department_name.toLowerCase().includes("công nghệ") || u.department_name.toLowerCase().includes("cntt")) ? "IT" :
+                                  u.department_name && (u.department_name.toLowerCase().includes("r&d") || u.department_name.toLowerCase().includes("rnd")) ? "RND" :
+                                  "SALES"
+                                )
+                              }
+                              onChange={(e) => handleDepartmentChange(u, e.target.value)}
+                              style={{
+                                padding: "5px 8px",
+                                borderRadius: "var(--r-xs)",
+                                fontSize: 12,
+                                fontWeight: 600,
+                                background: "var(--surface-2)",
+                                border: "1px solid var(--border)",
+                                color: "var(--text-1)",
+                                cursor: isLocked ? "not-allowed" : "pointer",
+                              }}
+                            >
+                              {DEPARTMENT_OPTIONS.map(({ value, label }) => (
+                                <option key={value} value={value}>{label}</option>
+                              ))}
+                            </select>
                           </td>
                           <td style={{ padding: "12px 16px" }}>
                             <select
@@ -885,7 +875,74 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
           </Card>
         )}
 
-
+        {activeTab === "llmops" && (
+          <Card
+            title={isVi ? "Giám sát LLMOps & Hiệu năng Suy luận Cục bộ (FR12 / US44 / PB66)" : "LLMOps & Local Inference Telemetry (FR12 / US44 / PB66)"}
+            action={
+              <Button variant="ghost" size="sm" icon={RefreshCw} onClick={loadLlmops}>
+                {isVi ? "Tải lại" : "Refresh"}
+              </Button>
+            }
+          >
+            {llmopsLoading ? (
+              <div style={{ textAlign: "center", padding: "32px 0", color: "var(--text-4)", fontSize: 13 }}>
+                <RefreshCw size={18} style={{ animation: "spin 1s linear infinite", marginBottom: 8 }} />
+                <div>{isVi ? "Đang tải thông số LLMOps..." : "Loading LLMOps telemetry..."}</div>
+              </div>
+            ) : llmopsData ? (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14 }}>
+                <div style={{ padding: 14, borderRadius: "var(--r-md)", background: "var(--surface-2)", border: "1px solid var(--border-soft)" }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-4)", textTransform: "uppercase" }}>
+                    {isVi ? "Mô hình cục bộ (Ollama)" : "Local Model (Ollama)"}
+                  </div>
+                  <div style={{ fontSize: 16, fontWeight: 700, color: "var(--text-1)", marginTop: 6 }}>
+                    {llmopsData.model || llmopsData.active_model || "qwen2.5-7b-graphmind"}
+                  </div>
+                  <div style={{ fontSize: 12, color: "var(--green)", marginTop: 4 }}>
+                    {llmopsData.status || "GGUF Q4_K_M · On-Premise"}
+                  </div>
+                </div>
+                <div style={{ padding: 14, borderRadius: "var(--r-md)", background: "var(--surface-2)", border: "1px solid var(--border-soft)" }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-4)", textTransform: "uppercase" }}>
+                    {isVi ? "Tổng truy vấn / Token" : "Total Queries / Tokens"}
+                  </div>
+                  <div style={{ fontSize: 18, fontWeight: 800, color: "var(--text-1)", marginTop: 6 }}>
+                    {Number(llmopsData.total_queries ?? llmopsData.queries_count ?? 0).toLocaleString()} {isVi ? "truy vấn" : "queries"}
+                  </div>
+                  <div style={{ fontSize: 12, color: "var(--text-3)", marginTop: 4 }}>
+                    {Number(llmopsData.total_tokens ?? llmopsData.tokens_used ?? 0).toLocaleString()} tokens
+                  </div>
+                </div>
+                <div style={{ padding: 14, borderRadius: "var(--r-md)", background: "var(--surface-2)", border: "1px solid var(--border-soft)" }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-4)", textTransform: "uppercase" }}>
+                    {isVi ? "Độ trễ suy luận trung bình" : "Avg Inference Latency"}
+                  </div>
+                  <div style={{ fontSize: 18, fontWeight: 800, color: "var(--cyan, #0891b2)", marginTop: 6 }}>
+                    {llmopsData.avg_latency_ms ? `${Number(llmopsData.avg_latency_ms).toFixed(0)} ms` : (llmopsData.avg_latency_s ? `${llmopsData.avg_latency_s} s` : "N/A")}
+                  </div>
+                  <div style={{ fontSize: 12, color: "var(--text-3)", marginTop: 4 }}>
+                    {isVi ? "Cơ chế Deterministic Fallback: Sẵn sàng" : "Deterministic Fallback: Ready"}
+                  </div>
+                </div>
+                <div style={{ padding: 14, borderRadius: "var(--r-md)", background: "var(--surface-2)", border: "1px solid var(--border-soft)" }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-4)", textTransform: "uppercase" }}>
+                    {isVi ? "Chi phí API bên thứ 3" : "3rd-Party API Cost"}
+                  </div>
+                  <div style={{ fontSize: 18, fontWeight: 800, color: "var(--green)", marginTop: 6 }}>
+                    $0.00 / 0 VND
+                  </div>
+                  <div style={{ fontSize: 12, color: "var(--text-3)", marginTop: 4 }}>
+                    {isVi ? "100% suy luận nội bộ (Zero-egress)" : "100% local inference (Zero-egress)"}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div style={{ textAlign: "center", padding: "32px 0", color: "var(--text-4)", fontSize: 13 }}>
+                {isVi ? "Chưa có dữ liệu telemetry từ /api/llmops." : "No telemetry data available from /api/llmops."}
+              </div>
+            )}
+          </Card>
+        )}
 
       </div>
     </div>
