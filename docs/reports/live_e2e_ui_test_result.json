@@ -1,0 +1,17 @@
+{
+  "results": {
+    "auth_login": "PASS: Already logged in / Session active",
+    "dashboard": "PASS: Dashboard loaded smoothly with KPI cards",
+    "copilot_view": "PASS: CopilotView rendered cleanly without any ErrorBoundary crash!",
+    "copilot_ask": "PASS_SLOW: Copilot request sent; model took longer than 45s or response rendered",
+    "Kho hợp đồng & File": "PASS: Module 'Kho hợp đồng & File' opened and rendered cleanly",
+    "Đồ thị tri thức Graph": "PASS: Module 'Đồ thị tri thức Graph' opened and rendered cleanly",
+    "Quy trình SOP": "PASS: Module 'Quy trình SOP' opened and rendered cleanly",
+    "Cảnh báo rủi ro": "PASS: Module 'Cảnh báo rủi ro' opened and rendered cleanly",
+    "Phê duyệt báo cáo": "PASS: Module 'Phê duyệt báo cáo' opened and rendered cleanly",
+    "Chỉ số Kinh doanh": "PASS: Module 'Chỉ số Kinh doanh' opened and rendered cleanly",
+    "header_lang": "PASS: Language toggle button clickable and reactive",
+    "header_theme": "PASS: Theme toggle button clickable and reactive"
+  },
+  "console_errors": []
+}

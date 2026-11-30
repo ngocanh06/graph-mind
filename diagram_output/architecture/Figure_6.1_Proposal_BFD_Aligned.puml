@@ -1,0 +1,95 @@
+@startwbs
+skinparam dpi 155
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam roundcorner 8
+skinparam defaultFontName "Segoe UI"
+skinparam defaultFontSize 12
+skinparam defaultFontColor #1E293B
+skinparam ArrowColor #1F3A5F
+skinparam ArrowThickness 1.3
+skinparam ArrowFontColor #1E293B
+skinparam ArrowFontSize 11
+skinparam TitleFontColor #1F3A5F
+skinparam TitleFontSize 15
+skinparam PackageBorderColor #1F3A5F
+skinparam PackageBackgroundColor #F8FAFC
+skinparam PackageFontColor #1F3A5F
+skinparam PackageFontSize 12
+skinparam RectangleBorderColor #1F3A5F
+skinparam RectangleBackgroundColor #FFFFFF
+skinparam RectangleFontColor #1F3A5F
+skinparam NoteBackgroundColor #FEF3C7
+skinparam NoteBorderColor #F59E0B
+skinparam NoteFontColor #1E293B
+skinparam NoteFontSize 11
+
+<style>
+wbsDiagram {
+  LineColor #1F3A5F
+  LineThickness 1.4
+  node {
+    BackgroundColor #FFFFFF
+    BorderColor #1F3A5F
+    BorderThickness 1.3
+    FontName "Segoe UI"
+    FontSize 11
+    FontColor #1E293B
+    RoundCorner 8
+    Padding 8
+  }
+  :depth(0) {
+    BackgroundColor #1F3A5F
+    FontColor #FFFFFF
+    FontSize 13
+    FontStyle bold
+  }
+  :depth(1) {
+    BackgroundColor #EAF2FF
+    BorderColor #3B82F6
+    FontColor #1F3A5F
+    FontSize 11
+    FontStyle bold
+  }
+}
+</style>
+* **GRAPHMIND ENTERPRISE KNOWLEDGE MANAGEMENT & DECISION SUPPORT PLATFORM (BFD)**
+** **1.0 Data Source & Sync Management**
+*** 1.1 Cloud Connection (Drive / Sheets)
+*** 1.2 AEGIS Agent & Heartbeat Monitor
+*** 1.3 Sync Schedule & Incremental Ingestion
+*** 1.4 Data Sync Logs & Telemetry Tracking
+*** 1.5 SHA-256 Idempotency Guard (FR53)
+*** 1.6 AEGIS Agent Emergency Kill Switch (FR62)
+** **2.0 Knowledge Management & Editor**
+*** 2.1 Multi-format Doc Preprocessing
+*** 2.2 Entity & Relation Extraction (NER/RE)
+*** 2.3 Document Explorer & File Preview
+*** 2.4 Human-in-the-Loop KG Editor
+*** 2.5 Departmental SOP & Internal Wiki
+*** 2.6 Doc Upload Approval Gate (FR54)
+** **3.0 Hybrid AI Copilot & Search**
+*** 3.1 Multi-turn Chat Q&A Sessions
+*** 3.2 Semantic Vector Search (Qdrant 384-d)
+*** 3.3 Multi-hop KG Traversal (Neo4j)
+*** 3.4 Text-to-Cypher & RRF Fusion
+*** 3.5 Read-Only Cypher Guard (FR61)
+*** 3.6 KG Visualizer & Citation Viewer
+** **4.0 Decision Support & Alerts**
+*** 4.1 Executive KPI & Revenue Dashboard
+*** 4.2 Financial & Contract Risk Alerts
+*** 4.3 Automated Web Executive Briefing
+*** 4.4 Dept Shift Report Submission (FR55)
+*** 4.5 Manager Review & Sign-Off (FR56)
+*** 4.6 AI Daily Shift Consolidation LLM (FR57)
+** **5.0 Enterprise Multi-facet Search**
+*** 5.1 Unified Keyword Search Bar
+*** 5.2 Multi-facet Filters (Dept, Date, Status)
+** **6.0 System Admin & Security**
+*** 6.1 User & 5-Dept Organization Mgmt
+*** 6.2 Dynamic 2D RBAC Matrix (FR58)
+*** 6.3 Single Active Session via JTI (FR59)
+*** 6.4 Password Recovery via OTP (FR60)
+*** 6.5 Immutable Audit Trail & Privacy
+*** 6.6 LLMOps Token & Inference Telemetry
+@endwbs
