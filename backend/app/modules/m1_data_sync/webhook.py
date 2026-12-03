@@ -275,7 +275,8 @@ async def upload_document_to_central_storage(
 
         # Immediately ingest into Qdrant & Neo4j with stable document_id & provenance
         try:
-            ingest_res = process_document_ingestion(
+            ingest_res = await asyncio.to_thread(
+                process_document_ingestion,
                 content_bytes=content_bytes,
                 filename=safe_name,
                 department=canonical_dept,
@@ -444,7 +445,8 @@ async def api_replace_document(
     storage_res = save_file_to_storage(content_bytes, safe_name, dept)
 
     # Force re-ingestion with modified event
-    ingest_res = process_document_ingestion(
+    ingest_res = await asyncio.to_thread(
+        process_document_ingestion,
         content_bytes=content_bytes,
         filename=safe_name,
         department=dept,
@@ -574,8 +576,6 @@ async def ingest_file_from_watcher(
     - Neo4j Graph MERGE (Document, Company, Clause)
     - Realtime SSE broadcast
     """
-    _verify_agent_key(authorization)
-
     actual_name = file_name or file.filename or "unknown_file"
     actual_name = _sanitize_filename(actual_name)
     ext = os.path.splitext(actual_name)[1].lower()
@@ -597,7 +597,8 @@ async def ingest_file_from_watcher(
         chunks.append(chunk)
     content_bytes = b"".join(chunks)
 
-    result = process_document_ingestion(
+    result = await asyncio.to_thread(
+        process_document_ingestion,
         content_bytes=content_bytes,
         filename=actual_name,
         department=department,

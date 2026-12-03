@@ -5,6 +5,7 @@ Connects to Neo4j using bolt protocol, queries live real data.
 
 import os
 import re
+import threading
 from typing import Any, Dict, List, Optional
 
 try:
@@ -70,24 +71,37 @@ class Neo4jClient:
     def __init__(self):
         self._driver = None
         self._connected = False
+        self._lock = threading.Lock()
 
-    def connect(self) -> bool:
+    def connect(self, force: bool = False) -> bool:
         if not NEO4J_AVAILABLE:
             return False
-        uri = (settings.NEO4J_URI if settings else None) or os.getenv("NEO4J_URI", "bolt://localhost:7687")
-        user = (settings.NEO4J_USER if settings else None) or os.getenv("NEO4J_USER", "neo4j")
-        password = (settings.NEO4J_PASSWORD if settings else None) or os.getenv("NEO4J_PASSWORD", "graphmind_secret")
-        try:
-            self._driver = GraphDatabase.driver(uri, auth=(user, password))
-            with self._driver.session() as session:
-                session.run("RETURN 1")
-            self._connected = True
-            print(f"[Neo4j] Connected successfully to {uri}")
+        if not force and self._connected and self._driver is not None:
             return True
-        except Exception as e:
-            print(f"[Neo4j] Could not connect to {uri}: {e}")
-            self._connected = False
-            return False
+        with self._lock:
+            if not force and self._connected and self._driver is not None:
+                return True
+            uri = (settings.NEO4J_URI if settings else None) or os.getenv("NEO4J_URI", "bolt://localhost:7687")
+            user = (settings.NEO4J_USER if settings else None) or os.getenv("NEO4J_USER", "neo4j")
+            password = (settings.NEO4J_PASSWORD if settings else None) or os.getenv("NEO4J_PASSWORD", "graphmind_secret")
+            try:
+                driver = GraphDatabase.driver(uri, auth=(user, password))
+                with driver.session() as session:
+                    session.run("RETURN 1")
+                old_driver = self._driver
+                self._driver = driver
+                self._connected = True
+                if old_driver is not None:
+                    try:
+                        old_driver.close()
+                    except Exception:
+                        pass
+                print(f"[Neo4j] Connected successfully to {uri}")
+                return True
+            except Exception as e:
+                print(f"[Neo4j] Could not connect to {uri}: {e}")
+                self._connected = False
+                return False
 
     @property
     def is_connected(self) -> bool:
@@ -188,7 +202,8 @@ class Neo4jClient:
         limit: int = 60,
         label: Optional[str] = None,
         domain: Optional[str] = None,
-        rel_type: Optional[str] = None
+        rel_type: Optional[str] = None,
+        scope: Optional[Any] = None,
     ) -> List[Dict[str, Any]]:
         """Fetch nodes from Neo4j, prioritizing connected hierarchy based on domain and label filters."""
         if not self._connected and not self.connect():
@@ -197,15 +212,43 @@ class Neo4jClient:
             clean_dom = (domain or "").lower().strip()
             if label and label != "ALL":
                 clean_lbl = re.sub(r"[^a-zA-Z0-9_]", "", label)
-                cypher = f"""
-                    MATCH (n:`{clean_lbl}`)
-                    OPTIONAL MATCH (n)-[r]-(m)
-                    WITH n, collect(m)[0..1] as neighbors
-                    UNWIND ([n] + neighbors) as item
-                    WITH DISTINCT item
-                    RETURN item as n, labels(item) as labels
-                    LIMIT $limit
-                """
+                if clean_lbl == "Document" and scope is not None and not getattr(scope, "is_unrestricted", False):
+                    from app.modules.m3_hybrid_copilot.query_engine.text_to_cypher import (
+                        CYPHER_SERVING_ELIGIBILITY_FILTER,
+                        _cypher_scope_filter,
+                    )
+                    doc_where, _ = _cypher_scope_filter(scope)
+                    cypher = f"""
+                        MATCH (d:Document)
+                        WHERE {CYPHER_SERVING_ELIGIBILITY_FILTER}
+                        WITH d,
+                             CASE
+                               WHEN coalesce(d.department, d.dept, '') =~ '(?i).*(pháp chế|legal|hợp đồng).*' THEN 'Pháp chế (Legal)'
+                               WHEN coalesce(d.department, d.dept, '') =~ '(?i).*(kinh doanh|sales).*' THEN 'Kinh doanh (Sales)'
+                               WHEN coalesce(d.department, d.dept, '') =~ '(?i).*(r&d|nghiên cứu|rnd).*' THEN 'Nghiên cứu & Phát triển (R&D)'
+                               WHEN coalesce(d.department, d.dept, '') =~ '(?i).*(kế toán|thu mua|accounting|procurement).*' THEN 'Kế toán & Thu mua'
+                               WHEN coalesce(d.department, d.dept, '') =~ '(?i).*(công nghệ|it|cntt).*' THEN 'Công nghệ thông tin (IT)'
+                               ELSE 'Phòng ban khác'
+                             END AS canon_dept
+                        {doc_where}
+                        WITH d
+                        OPTIONAL MATCH (d)-[r]-(m)
+                        WITH d, collect(m)[0..1] as neighbors
+                        UNWIND ([d] + neighbors) as item
+                        WITH DISTINCT item
+                        RETURN item as n, labels(item) as labels
+                        LIMIT $limit
+                    """
+                else:
+                    cypher = f"""
+                        MATCH (n:`{clean_lbl}`)
+                        OPTIONAL MATCH (n)-[r]-(m)
+                        WITH n, collect(m)[0..1] as neighbors
+                        UNWIND ([n] + neighbors) as item
+                        WITH DISTINCT item
+                        RETURN item as n, labels(item) as labels
+                        LIMIT $limit
+                    """
             elif clean_dom == "legal":
                 # CUAD hierarchy: Document -> Clause, Company -> Document
                 cypher = """

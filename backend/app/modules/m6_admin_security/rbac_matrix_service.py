@@ -49,8 +49,14 @@ def normalize_dept_code(dept: Optional[str]) -> str:
     return d
 
 
+_rbac_matrix_table_ready = False
+
+
 async def ensure_table_created(db: AsyncSession) -> None:
-    """Đảm bảo bảng knowledge_access_policies đã tồn tại trong PostgreSQL."""
+    """Đảm bảo bảng knowledge_access_policies đã tồn tại trong PostgreSQL (chạy 1 lần mỗi process)."""
+    global _rbac_matrix_table_ready
+    if _rbac_matrix_table_ready:
+        return
     from sqlalchemy import text
     create_table_sql = """
     CREATE TABLE IF NOT EXISTS knowledge_access_policies (
@@ -74,6 +80,7 @@ async def ensure_table_created(db: AsyncSession) -> None:
     await db.execute(text("CREATE INDEX IF NOT EXISTS ix_kap_role_dept ON knowledge_access_policies (role_code, department_code);"))
     await db.execute(text("CREATE INDEX IF NOT EXISTS ix_kap_resource ON knowledge_access_policies (resource_type);"))
     await db.commit()
+    _rbac_matrix_table_ready = True
 
 
 async def seed_default_matrix(

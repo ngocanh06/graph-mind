@@ -25,10 +25,12 @@ try:
     from app.core.security import decode_access_token
     from app.db.postgres.database import get_db
     from app.db.postgres.models.user import User
+    from app.modules.m6_admin_security.session_service import get_active_jti, assert_jti_active
 except ImportError:
     from core.security import decode_access_token
     from db.postgres.database import get_db
     from db.postgres.models.user import User
+    from modules.m6_admin_security.session_service import get_active_jti, assert_jti_active
 
 security_bearer = HTTPBearer(auto_error=False)
 
@@ -217,12 +219,11 @@ def check_data_scope_permission(query: str, role: str, scope: Optional[Any] = No
     # 2. Check Admin RBAC Matrix resource permissions if scope provided
     if scope and getattr(scope, "allowed_resources", None) and not getattr(scope, "is_unrestricted", False):
         allowed_res = scope.allowed_resources
-        # Check Legal / CUAD contracts
+        # Check Legal / CUAD-specific keywords (generic 'hợp đồng'/'contract' pass through to per-dept ACL retrieval)
         if "LEGAL" not in allowed_res:
             legal_keywords = [
-                r"\bcuad\b", r"\bhợp đồng\b", r"\bcontract\b", r"\bđiều khoản\b", r"\bclause\b",
-                r"\bnda\b", r"\bthỏa thuận bảo mật\b", r"\bpháp chế\b", r"\blegal\b",
-                r"\bliability\b", r"\bindemnif\b", r"\btermination\b", r"\bgoverning law\b"
+                r"\bcuad\b", r"\bnda\b", r"\bthỏa thuận bảo mật\b", r"\bpháp chế\b", r"\blegal\b",
+                r"\bliability\b", r"\bindemnif\b", r"\bgoverning law\b"
             ]
             if any(re.search(pat, clean_query) for pat in legal_keywords):
                 return False, (
@@ -252,9 +253,28 @@ def normalize_role_key(role: Optional[str]) -> str:
         return ROLE_ADMIN
     if r in ["ceo", "cfo", "lanhdao", "exec", "executive"]:
         return ROLE_EXECUTIVE
-    if r in ["manager", "mgr", "tp", "lead", "truongphong", "knowledge_manager", "knowledge_mgr"]:
+    if r in ["manager", "mgr", "tp", "lead", "truongphong", "knowledge_manager", "knowledge_mgr", "department_manager", "dept_manager"]:
         return ROLE_MANAGER
     return ROLE_STANDARD
+
+
+_SYSTEM_SUMMARY_LABELS = {
+    "SystemStats", "ContractPortfolio", "ComplianceReport",
+    "SchemaBoundary", "Clarification", "ExecutiveReport",
+}
+_SYSTEM_SUMMARY_IDS = {
+    "total-documents-summary", "cuad-contracts-summary",
+    "portfolio-breakdown", "compliance-stats",
+}
+
+
+def _is_system_summary_payload(ent: Dict[str, Any]) -> bool:
+    labels = ent.get("_labels") or []
+    if isinstance(labels, str):
+        labels = [labels]
+    return ent.get("_id") in _SYSTEM_SUMMARY_IDS or (
+        "Document" not in labels and any(l in _SYSTEM_SUMMARY_LABELS for l in labels)
+    )
 
 
 def filter_graph_entities_by_scope(
@@ -286,6 +306,10 @@ def filter_graph_entities_by_scope(
     for ent in entities:
         # 0. Exclude failed or invalid staging journal nodes (Task 2 fail-closed)
         if ent.get("status") == "FAILED" or ent.get("op_stage") == "TERMINAL_FAILED":
+            continue
+
+        if _is_system_summary_payload(ent):
+            filtered.append(ent)
             continue
 
         labels = ent.get("_labels") or []
@@ -372,12 +396,24 @@ def filter_graph_data_by_scope(
     return filtered_nodes, filtered_rels
 
 
-def filter_label_counts_by_scope(label_counts: Dict[str, int], role: str) -> Dict[str, int]:
-    """Lọc danh sách đếm taxonomy hiển thị trên filter bar theo vai trò."""
+def filter_label_counts_by_scope(
+    label_counts: Dict[str, int],
+    role: str,
+    scope: Optional[Any] = None,
+) -> Dict[str, int]:
+    """Lọc danh sách đếm taxonomy hiển thị trên filter bar theo vai trò và Ma trận phân quyền."""
     canonical_role = normalize_role_key(role)
-    if is_privileged_role(canonical_role):
+    if (scope and getattr(scope, "is_unrestricted", False)) or is_privileged_role(canonical_role):
         return label_counts
-    allowed = ALLOWED_ENTITY_LABELS.get(canonical_role, ALLOWED_ENTITY_LABELS[ROLE_STANDARD])
+    allowed = set(ALLOWED_ENTITY_LABELS.get(canonical_role, ALLOWED_ENTITY_LABELS[ROLE_STANDARD]))
+    if scope is not None:
+        res = getattr(scope, "allowed_resources", set()) or set()
+        if not scope.is_department_allowed("legal"):
+            allowed -= {"Clause", "Contract"}
+        if "SALES" not in res and "RND" not in res:
+            allowed -= {"Customer", "SalesOrder", "Product", "Category", "SubCategory", "ProductCategory", "ProductSubcategory"}
+        if "ACCOUNTING_PROCUREMENT" not in res:
+            allowed -= {"Vendor", "PurchaseOrder", "PurchaseOrderDetail", "Store", "Supplier"}
     return {k: v for k, v in (label_counts or {}).items() if k in allowed}
 
 
@@ -634,6 +670,9 @@ class ACLFilter:
         if not isinstance(payload, dict):
             return False
 
+        if _is_system_summary_payload(payload):
+            return True
+
         # 1. Classification check (strict fail-closed allowlist)
         raw_cls = payload.get("classification") or payload.get("classification_level")
         if not raw_cls:
@@ -866,6 +905,11 @@ async def get_request_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Tài khoản đã bị khóa, liên hệ quản trị viên",
         )
+
+    token_jti = payload.get("jti")
+    if token_jti:
+        stored_jti = await get_active_jti(db, uid)
+        assert_jti_active(stored_jti, token_jti)
 
     # Cập nhật Online (Throttled 2 phút)
     now = datetime.now(timezone.utc)

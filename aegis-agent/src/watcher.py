@@ -287,7 +287,8 @@ def initial_sync_scan(sync_client: SyncClient, watch_path: str) -> None:
     print(f"\n[AEGIS Watcher] Starting Initial Sync Scan on: {watch_path}")
     known_hashes = set()
     try:
-        resp = _backend_request("GET", "/file-watcher/known-hashes", timeout=8)
+        headers = {"Authorization": f"Bearer {AGENT_API_KEY}"} if AGENT_API_KEY else {}
+        resp = _backend_request("GET", "/file-watcher/known-hashes", headers=headers, timeout=8)
         if resp and resp.ok:
             known_hashes = set(resp.json().get("hashes", []))
             print(f"[AEGIS Watcher] Retrieved {len(known_hashes)} known hashes from GraphMind.")

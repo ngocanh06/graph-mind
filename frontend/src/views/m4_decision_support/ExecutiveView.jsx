@@ -33,7 +33,9 @@ export default function ExecutiveView({
   const [kpis, setKpis] = useState(null);
   const [liveCustomers, setLiveCustomers] = useState([]);
   const [contractDist, setContractDist] = useState(null);
-  const [alertCount, setAlertCount] = useState(13);
+  const [allAlerts, setAllAlerts] = useState([]);
+  const [alertCount, setAlertCount] = useState(0);
+  const [criticalCount, setCriticalCount] = useState(0);
   const [revenueTrends, setRevenueTrends] = useState([]);
   const [latestRevenue, setLatestRevenue] = useState(null);
   const [growthRate, setGrowthRate] = useState(null);
@@ -56,7 +58,14 @@ export default function ExecutiveView({
       if (kpiRes && kpiRes.success) setKpis(kpiRes.data);
       if (custRes && custRes.success) setLiveCustomers(custRes.data);
       if (distRes && distRes.success) setContractDist(distRes.data);
-      if (alertRes && alertRes.success) setAlertCount(alertRes.totalAlerts || alertRes.data?.length || 0);
+      if (alertRes && alertRes.success) {
+        const list = alertRes.data || [];
+        setAllAlerts(list);
+        setAlertCount(alertRes.totalAlerts || list.length || 0);
+        setCriticalCount(
+          alertRes.criticalAlerts ?? list.filter((a) => (a.severity || "").toLowerCase() === "critical" || a.variant === "danger" || a.variant === "critical").length
+        );
+      }
       if (trendRes && trendRes.success) {
         setRevenueTrends(trendRes.data || []);
         if (trendRes.latestYear) setLatestRevenue(trendRes.latestYear);
@@ -193,6 +202,21 @@ export default function ExecutiveView({
         }
       ];
 
+  const isCriticalAlert = (a) =>
+    (a.severity || "").toLowerCase() === "critical" || a.variant === "danger" || a.variant === "critical";
+  const filteredAlerts = dept === "all"
+    ? allAlerts
+    : allAlerts.filter((a) => {
+        const cat = (a.category || "").toLowerCase();
+        const d = (a.dept || "").toLowerCase();
+        if (dept === "legal") return d === "legal" || cat.includes("legal") || cat === "contract_expiring";
+        if (dept === "sales") return d === "sales" || cat === "order_drop" || cat === "contract_expiring";
+        if (dept === "finance") return cat.includes("financial") || cat === "negative_margin" || cat === "abnormal_discount";
+        return true;
+      });
+  const displayedAlertCount = dept === "all" ? alertCount : filteredAlerts.length;
+  const displayedCriticalCount = dept === "all" ? criticalCount : filteredAlerts.filter(isCriticalAlert).length;
+
   const quickKpis = [
     {
       label: isVi ? "Tổng doanh thu ghi nhận (Neo4j)" : "Total Revenue (Neo4j)",
@@ -223,8 +247,8 @@ export default function ExecutiveView({
     },
     {
       label: isVi ? "Cảnh báo rủi ro tồn đọng" : "Active Risk Alerts",
-      value: `${alertCount} ${isVi ? "cảnh báo" : "alerts"}`,
-      sub: isVi ? "5 rủi ro nghiêm trọng" : "5 critical priority",
+      value: `${displayedAlertCount} ${isVi ? "cảnh báo" : "alerts"}`,
+      sub: `${displayedCriticalCount} ${isVi ? "rủi ro nghiêm trọng" : "critical priority"}`,
       isPos: false,
       icon: AlertTriangle,
       color: "var(--amber)",

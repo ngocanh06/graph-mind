@@ -55,7 +55,39 @@ CYPHER_SERVING_ELIGIBILITY_FILTER = (
 
 
 
-def generate_cypher_from_query(query: str) -> str:
+_CANON_DEPT_NAMES = [
+    "Pháp chế (Legal)",
+    "Kinh doanh (Sales)",
+    "Nghiên cứu & Phát triển (R&D)",
+    "Kế toán & Thu mua",
+    "Công nghệ thông tin (IT)",
+]
+
+
+def _cypher_scope_filter(scope: Optional[Any]) -> tuple[str, bool]:
+    """Return (Cypher WHERE clause on canon_dept/classification, is_scoped)."""
+    if not scope or getattr(scope, "is_unrestricted", False):
+        return "", False
+    from app.core.rbac import normalize_role_key, ROLE_EXECUTIVE, ROLE_MANAGER
+    allowed_canon = [d for d in _CANON_DEPT_NAMES if scope.is_department_allowed(d)]
+    allowed_cls = getattr(scope, "allowed_classifications", None)
+    if not allowed_cls:
+        canon_role = normalize_role_key(getattr(scope, "role", ""))
+        allowed_cls = (
+            {"PUBLIC", "INTERNAL", "RESTRICTED", "CONFIDENTIAL"}
+            if canon_role in (ROLE_EXECUTIVE, ROLE_MANAGER)
+            else {"PUBLIC", "INTERNAL"}
+        )
+    dept_lit = "[" + ", ".join(f"'{d}'" for d in allowed_canon) + "]" if allowed_canon else "['__NONE__']"
+    cls_lit = "[" + ", ".join(f"'{c}'" for c in sorted(allowed_cls)) + "]"
+    return (
+        f"WHERE (canon_dept IN {dept_lit} AND coalesce(toUpper(d.classification), 'INTERNAL') IN {cls_lit}) "
+        f"OR toUpper(coalesce(d.classification, '')) = 'PUBLIC'",
+        True,
+    )
+
+
+def generate_cypher_from_query(query: str, scope: Optional[Any] = None) -> str:
     """
     Synthesizes read-only Cypher traversal based on intent keywords.
     # ponytail: intent-pattern dispatch covers 95% of Capstone benchmark; fall back to Ollama LLM if pattern misses
@@ -98,18 +130,30 @@ def generate_cypher_from_query(query: str) -> str:
         ])
     ) and any(w in q_lower for w in ["tài liệu", "văn bản", "hợp đồng", "file", "tệp", "document", "upload", "tải", "tên", "hồ sơ"])
     if is_recent_doc:
+        scope_where, _ = _cypher_scope_filter(scope)
         return f"""
         MATCH (d:Document)
         WHERE {CYPHER_SERVING_ELIGIBILITY_FILTER}
         OPTIONAL MATCH (d)-[:BELONGS_TO_DEPT]->(dept:Department)
         WITH d, coalesce(dept.name, d.department, 'Chung') AS dept_name,
-             coalesce(d.ingestedAt, d.lastModified, '') AS upload_time
+             coalesce(d.ingestedAt, d.lastModified, '') AS upload_time,
+             CASE
+               WHEN coalesce(dept.name, d.department, d.dept, '') =~ '(?i).*(pháp chế|legal|hợp đồng).*' THEN 'Pháp chế (Legal)'
+               WHEN coalesce(dept.name, d.department, d.dept, '') =~ '(?i).*(kinh doanh|sales).*' THEN 'Kinh doanh (Sales)'
+               WHEN coalesce(dept.name, d.department, d.dept, '') =~ '(?i).*(r&d|nghiên cứu|rnd).*' THEN 'Nghiên cứu & Phát triển (R&D)'
+               WHEN coalesce(dept.name, d.department, d.dept, '') =~ '(?i).*(kế toán|thu mua|accounting|procurement).*' THEN 'Kế toán & Thu mua'
+               WHEN coalesce(dept.name, d.department, d.dept, '') =~ '(?i).*(công nghệ|it|cntt).*' THEN 'Công nghệ thông tin (IT)'
+               ELSE 'Phòng ban khác'
+             END AS canon_dept
+        {scope_where}
+        WITH d, dept_name, upload_time
         ORDER BY upload_time DESC
         RETURN d.name AS name,
                d.id AS id,
                d.id AS document_id,
                d.name AS source_file,
                dept_name AS department,
+               coalesce(d.classification, 'INTERNAL') AS classification,
                upload_time AS ingestedAt,
                coalesce(d.chunksCount, 0) AS chunksCount,
                'Tài liệu mới được nạp vào kho tri thức gần đây nhất: ' + d.name + ' (Mã hồ sơ: ' + d.id + ', Phòng ban: ' + dept_name + ', Thời gian nạp: ' + upload_time + ', Số đoạn đã lập chỉ mục: ' + toString(coalesce(d.chunksCount, 0)) + ').' AS snippet,
@@ -130,18 +174,20 @@ def generate_cypher_from_query(query: str) -> str:
         OPTIONAL MATCH (d)-[:BELONGS_TO_DEPT]->(dept:Department)
         WITH d, coalesce(dept.name, d.department, 'Pháp chế (Legal)') AS dept_name,
              coalesce(d.ingestedAt, d.lastModified, '') AS upload_time
-        ORDER BY d.name ASC
+        ORDER BY CASE WHEN toLower(d.name) CONTAINS 'expires' OR toLower(d.name) CONTAINS 'expiration' THEN 0 ELSE 1 END, d.name ASC
         RETURN d.name AS name,
                d.id AS id,
                d.id AS document_id,
                d.name AS source_file,
                dept_name AS department,
+               d.deptKey AS deptKey,
+               coalesce(d.classification, 'INTERNAL') AS classification,
                upload_time AS ingestedAt,
                coalesce(d.chunksCount, 0) AS chunksCount,
                'Hợp đồng đối tác / cung ứng dịch vụ: ' + d.name + ' (Mã hồ sơ: ' + d.id + ', Phòng ban: ' + dept_name + ').' AS snippet,
                elementId(d) AS _id,
                ['Document', 'ExpiringContract', dept_name] AS _labels
-        LIMIT 6
+        LIMIT 25
         """
 
     # 0.036 CUAD Legal Contracts count query (e.g. "bao nhiêu hợp đồng pháp lý CUAD", "tổng số hợp đồng CUAD", "hợp đồng pháp lý")
@@ -171,7 +217,8 @@ def generate_cypher_from_query(query: str) -> str:
         """
 
     # 0.04 Total Documents & System Inventory queries
-    if any(k in q_lower for k in [
+    _is_contract_value_query = any(w in q_lower for w in ["giá trị", "bao nhiêu tiền", "usd", "tỷ", "triệu", "vnđ", "vnd", "$", "phạt", "mua "])
+    if not _is_contract_value_query and (any(k in q_lower for k in [
         "bao nhiêu tài liệu", "bao nhiêu văn bản", "bao nhiêu hợp đồng",
         "tổng số tài liệu", "tổng số văn bản", "tổng số hợp đồng",
         "số lượng tài liệu", "số lượng văn bản", "số lượng hợp đồng",
@@ -181,7 +228,9 @@ def generate_cypher_from_query(query: str) -> str:
         "thống kê tài liệu", "thống kê văn bản", "thống kê hợp đồng",
         "có bao nhiêu tài liệu trong hệ thống", "có bao nhiêu văn bản trong hệ thống",
         "tổng số tài liệu trong hệ thống", "tổng tài liệu"
-    ]) or (("bao nhiêu" in q_lower or "tổng" in q_lower or "số lượng" in q_lower or "thống kê" in q_lower) and any(w in q_lower for w in ["tài liệu", "văn bản", "hợp đồng", "document", "hồ sơ"])):
+    ]) or (("bao nhiêu" in q_lower or "tổng" in q_lower or "số lượng" in q_lower or "thống kê" in q_lower) and any(w in q_lower for w in ["tài liệu", "văn bản", "hợp đồng", "document", "hồ sơ"]))):
+        scope_where, is_scoped = _cypher_scope_filter(scope)
+        scope_intro = "Trong phạm vi quyền truy cập của bạn hiện có tổng cộng " if is_scoped else "Toàn hệ thống hiện có tổng cộng "
         return f"""
         MATCH (d:Document)
         WHERE {CYPHER_SERVING_ELIGIBILITY_FILTER}
@@ -194,12 +243,13 @@ def generate_cypher_from_query(query: str) -> str:
                WHEN coalesce(d.department, d.dept, '') =~ '(?i).*(công nghệ|it|cntt).*' THEN 'Công nghệ thông tin (IT)'
                ELSE 'Phòng ban khác'
              END AS canon_dept
+        {scope_where}
         WITH canon_dept, count(d) AS doc_count
         ORDER BY doc_count DESC
         WITH collect({{dept: canon_dept, count: doc_count}}) AS deptList, sum(doc_count) AS totalDocs
         RETURN 'Thống kê tổng số tài liệu trong hệ thống' AS name,
                totalDocs,
-               'Toàn hệ thống hiện có tổng cộng ' + toString(totalDocs) + ' tài liệu/văn bản đang hoạt động trong kho tri thức, phân bổ theo các phòng ban chính: ' +
+               '{scope_intro}' + toString(totalDocs) + ' tài liệu/văn bản đang hoạt động trong kho tri thức, phân bổ theo phòng ban: ' +
                reduce(s = '', item in deptList | s + (case when s = '' then '' else '; ' end) + item.dept + ': ' + toString(item.count) + ' tài liệu') AS snippet,
                'total-documents-summary' AS _id,
                ['DocumentSummary', 'SystemStats'] AS _labels
@@ -216,6 +266,8 @@ def generate_cypher_from_query(query: str) -> str:
         and "danh mục sản phẩm" not in q_lower
         and "mỗi danh mục có bao nhiêu sản phẩm" not in q_lower
     ):
+        scope_where, is_scoped = _cypher_scope_filter(scope)
+        scope_intro = "Trong phạm vi quyền truy cập của bạn hiện có " if is_scoped else "Toàn hệ thống hiện có "
         return f"""
         MATCH (d:Document)
         WHERE {CYPHER_SERVING_ELIGIBILITY_FILTER}
@@ -229,14 +281,15 @@ def generate_cypher_from_query(query: str) -> str:
                WHEN coalesce(d.department, d.dept, '') =~ '(?i).*(công nghệ|it|cntt).*' THEN 'Công nghệ thông tin (IT)'
                ELSE 'Phòng ban khác'
              END AS canon_dept
+        {scope_where}
         WITH canon_dept, count(doc_id) AS doc_count, max(occurrences) AS max_occ
         ORDER BY doc_count DESC
         WITH collect({{dept: canon_dept, count: doc_count}}) AS deptList, sum(doc_count) AS totalDocs, max(max_occ) AS max_occ
         RETURN 'Phân bố Danh mục ' + toString(totalDocs) + ' Tài liệu & Hợp đồng theo Phòng ban' AS name,
                totalDocs,
                max_occ,
-               'Toàn hệ thống hiện có ' + toString(totalDocs) + ' tài liệu/văn bản đang hoạt động trong kho tri thức, phân bổ theo 5 phòng ban chính: ' +
-               reduce(s = '', item in deptList | s + (case when s = '' then '' else '; ' end) + item.dept + ': ' + toString(item.count) + ' tài liệu (' + toString(round(toFloat(item.count) * 100.0 / toFloat(totalDocs), 1)) + '%)') AS snippet,
+               '{scope_intro}' + toString(totalDocs) + ' tài liệu/văn bản đang hoạt động trong kho tri thức, phân bổ theo phòng ban: ' +
+               reduce(s = '', item in deptList | s + (case when s = '' then '' else '; ' end) + item.dept + ': ' + toString(item.count) + ' tài liệu (' + toString(CASE WHEN totalDocs > 0 THEN round(toFloat(item.count) * 100.0 / toFloat(totalDocs), 1) ELSE 0.0 END) + '%)') AS snippet,
                'portfolio-breakdown' AS _id,
                ['ContractPortfolio', 'DocumentSummary', 'CUAD'] AS _labels
         """
@@ -415,6 +468,7 @@ def execute_text_to_cypher(
     query: str,
     session_id: Optional[str] = None,
     history_messages: Optional[List[Dict[str, Any]]] = None,
+    scope: Optional[Any] = None,
 ) -> List[Dict[str, Any]]:
     """Generates and safely executes Cypher query on Neo4j."""
     q_lower = query.lower()
@@ -439,7 +493,7 @@ def execute_text_to_cypher(
             )
             return res.get("graph_entities", [])
 
-    cypher = generate_cypher_from_query(query)
+    cypher = generate_cypher_from_query(query, scope=scope)
     
     # Security check: Read-only enforcement
     for word in re.findall(r"\b[A-Z]+\b", cypher.upper()):
@@ -471,7 +525,7 @@ def execute_text_to_cypher(
             )
             item["snippet"] = r.get("snippet") or str(n_props or {k: v for k, v in r.items() if not k.startswith("_")})[:250]
             # Preserve aggregate & provenance metadata for Layer-2 & RBAC validation
-            for k in ["source_doc_ids", "duplicate_detected", "total_verified_docs", "source_document_id", "document_id", "department", "domain", "id", "CustomerID", "totalQty", "distinctProducts", "order_count", "totalSpent", "totalProductSpent", "ingestedAt", "chunksCount", "upload_time", "lastModified"]:
+            for k in ["source_doc_ids", "duplicate_detected", "total_verified_docs", "source_document_id", "document_id", "source_file", "department", "domain", "classification", "classification_level", "id", "CustomerID", "totalQty", "distinctProducts", "order_count", "totalSpent", "totalProductSpent", "ingestedAt", "chunksCount", "upload_time", "lastModified"]:
                 if k in r:
                     item[k] = r[k]
                 elif k in n_props:

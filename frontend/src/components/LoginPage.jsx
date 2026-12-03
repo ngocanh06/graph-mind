@@ -90,11 +90,9 @@ export default function LoginPage({
         username: data.user.username,
       };
 
-      setTimeout(() => {
-        setIsAuthenticating(false);
-        onSelectRole?.(userProfile.id);
-        onEnterPlatform?.(userProfile);
-      }, 500);
+      setIsAuthenticating(false);
+      onSelectRole?.(userProfile.id);
+      onEnterPlatform?.(userProfile);
 
     } catch (err) {
       console.warn("Backend auth failed:", err);

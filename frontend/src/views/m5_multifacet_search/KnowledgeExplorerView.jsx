@@ -25,9 +25,54 @@ function getLabelColor(labels = []) {
   return LABEL_COLORS.default;
 }
 
-export default function KnowledgeExplorerView({ lang = "vi", initialQuery = null, embedded = false, currentUser = null }) {
+export default function KnowledgeExplorerView({ lang = "vi", initialQuery = null, embedded = false, currentUser = null, role = "standard" }) {
   const isVi = lang === "vi";
-  const defaultQ = initialQuery || (isVi ? "Hợp đồng dịch vụ bảo trì" : "Mountain Bikes agreement");
+  const effectiveRole = (role || currentUser?.role || "standard").toLowerCase();
+  const isExecOrAdmin = ["executive", "it_admin", "admin"].includes(effectiveRole);
+  const isManager = ["knowledge_manager", "department_manager", "manager"].includes(effectiveRole);
+  const presets = isExecOrAdmin
+    ? (isVi ? [
+        { label: "Hợp đồng dịch vụ bảo trì", query: "Hợp đồng dịch vụ bảo trì" },
+        { label: "Xe đạp thể thao Mountain", query: "Xe đạp thể thao" },
+        { label: "Thỏa thuận bảo mật thông tin", query: "Bảo mật thông tin" },
+        { label: "Điều khoản bồi thường thiệt hại", query: "Bồi thường thiệt hại" },
+        { label: "Khách hàng Roger Harui", query: "Roger Harui" }
+      ] : [
+        { label: "Service Agreement", query: "Service Agreement" },
+        { label: "Mountain Bikes", query: "Mountain Bikes" },
+        { label: "Confidentiality Agreement", query: "Confidentiality Agreement" },
+        { label: "Indemnity & Liability", query: "Indemnity and liability" },
+        { label: "Roger Harui (VIP)", query: "Roger Harui" }
+      ])
+    : isManager
+    ? (isVi ? [
+        { label: "Xe đạp thể thao Mountain", query: "Xe đạp thể thao" },
+        { label: "Khách hàng Roger Harui", query: "Roger Harui" },
+        { label: "Hợp đồng Co-Branding", query: "Co-Branding" },
+        { label: "Danh mục sản phẩm Road Bikes", query: "Road Bikes" },
+        { label: "Đại lý & Cửa hàng Sales", query: "Store" }
+      ] : [
+        { label: "Mountain Bikes", query: "Mountain Bikes" },
+        { label: "Roger Harui (VIP)", query: "Roger Harui" },
+        { label: "Co-Branding Agreement", query: "Co-Branding" },
+        { label: "Road Bikes Catalog", query: "Road Bikes" },
+        { label: "Sales Stores", query: "Store" }
+      ])
+    : (isVi ? [
+        { label: "Xe đạp thể thao Mountain", query: "Xe đạp thể thao" },
+        { label: "Khách hàng Roger Harui", query: "Roger Harui" },
+        { label: "Danh mục sản phẩm Road Bikes", query: "Road Bikes" },
+        { label: "Phụ kiện mũ bảo hiểm", query: "Helmet" },
+        { label: "Đơn hàng & Khuyến mãi Sales", query: "SpecialOffer" }
+      ] : [
+        { label: "Mountain Bikes", query: "Mountain Bikes" },
+        { label: "Roger Harui (VIP)", query: "Roger Harui" },
+        { label: "Road Bikes Catalog", query: "Road Bikes" },
+        { label: "Sport Helmets", query: "Helmet" },
+        { label: "Sales Special Offers", query: "SpecialOffer" }
+      ]);
+
+  const defaultQ = initialQuery || presets[0].query;
 
   const [query, setQuery] = useState(defaultQ);
   const [loading, setLoading] = useState(false);
@@ -162,19 +207,7 @@ export default function KnowledgeExplorerView({ lang = "vi", initialQuery = null
           <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--text-3)", flexShrink: 0 }}>
             {isVi ? "Gợi ý khám phá:" : "Presets:"}
           </span>
-          {(isVi ? [
-            { label: "Hợp đồng dịch vụ bảo trì", query: "Hợp đồng dịch vụ bảo trì" },
-            { label: "Xe đạp thể thao Mountain", query: "Xe đạp thể thao" },
-            { label: "Thỏa thuận bảo mật thông tin", query: "Bảo mật thông tin" },
-            { label: "Điều khoản bồi thường thiệt hại", query: "Bồi thường thiệt hại" },
-            { label: "Khách hàng Roger Harui", query: "Roger Harui" }
-          ] : [
-            { label: "Service Agreement", query: "Service Agreement" },
-            { label: "Mountain Bikes", query: "Mountain Bikes" },
-            { label: "Confidentiality Agreement", query: "Confidentiality Agreement" },
-            { label: "Indemnity & Liability", query: "Indemnity and liability" },
-            { label: "Roger Harui (VIP)", query: "Roger Harui" }
-          ]).map(p => (
+          {presets.map(p => (
             <button
               key={p.label}
               onClick={() => { setQuery(p.query); handleSearch(p.query); }}
@@ -418,7 +451,7 @@ export default function KnowledgeExplorerView({ lang = "vi", initialQuery = null
                       overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"
                     }}>
                       <span style={{ color: "var(--text-3)" }}>{k}: </span>
-                      <b>{String(v ?? "")}</b>
+                      <b>{typeof v === "object" && v !== null ? JSON.stringify(v) : String(v ?? "")}</b>
                     </div>
                   ))}
               </div>

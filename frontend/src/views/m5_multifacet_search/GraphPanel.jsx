@@ -68,14 +68,8 @@ export default function GraphPanel({ lang = "vi", onSelectNode = null, initialSe
   // Derive canonical role and RBAC label scope
   const effectiveRole = (role || currentUser?.id || currentUser?.role || "standard").toLowerCase();
   const isPrivileged = ["executive", "it_admin", "admin", "ceo", "cfo"].includes(effectiveRole);
-  const isManager = ["knowledge_manager", "manager", "tp", "lead"].includes(effectiveRole);
+  const isManager = ["knowledge_manager", "department_manager", "manager", "tp", "lead"].includes(effectiveRole);
   const isStandard = !isPrivileged && !isManager;
-
-  const allowedLabels = useMemo(() => {
-    if (isPrivileged) return ["Customer", "Product", "SalesOrder", "Contract", "Clause", "Employee", "Vendor", "Company", "Document", "Department", "Category", "SubCategory"];
-    if (isManager) return ["Customer", "Product", "SalesOrder", "Contract", "Clause", "Company", "Vendor", "Document", "Department", "Category", "SubCategory"];
-    return ["Customer", "Product", "SalesOrder", "Contract", "Clause", "Document", "Department", "Category", "SubCategory"];
-  }, [isPrivileged, isManager]);
 
   const [status, setStatus] = useState(null);
   const [graphData, setGraphData] = useState(null);
@@ -83,6 +77,22 @@ export default function GraphPanel({ lang = "vi", onSelectNode = null, initialSe
   const [selectedNode, setSelectedNode] = useState(null);
   const [selectedRel, setSelectedRel] = useState(null);
   const [activeTab, setActiveTab] = useState("visual"); // "visual" | "nodes" | "rels" | "cypher"
+
+  const allowedLabels = useMemo(() => {
+    if (status?.labelCounts && Object.keys(status.labelCounts).length > 0) {
+      return Object.keys(status.labelCounts);
+    }
+    if (isPrivileged) return ["Customer", "Product", "SalesOrder", "Contract", "Clause", "Employee", "Vendor", "Company", "Document", "Department", "Category", "SubCategory"];
+    if (isManager) return ["Customer", "Product", "SalesOrder", "Document", "Department", "Category", "SubCategory"];
+    return ["Customer", "Product", "SalesOrder", "Document", "Department", "Category", "SubCategory"];
+  }, [status, isPrivileged, isManager]);
+
+  const allowedDomains = useMemo(() => {
+    if (Array.isArray(status?.allowedDomains) && status.allowedDomains.length > 0) {
+      return status.allowedDomains;
+    }
+    return isPrivileged ? ["ALL", "adventureworks", "legal", "demo"] : ["ALL", "adventureworks"];
+  }, [status, isPrivileged]);
 
   // Filters & limits
   const [selectedDomain, setSelectedDomain] = useState("ALL"); // "ALL" | "legal" | "adventureworks" | "demo"
@@ -94,12 +104,15 @@ export default function GraphPanel({ lang = "vi", onSelectNode = null, initialSe
   const [nodeLimit, setNodeLimit] = useState(60);
   const [expanding, setExpanding] = useState(false);
 
-  // Auto-reset label filter if current selection is restricted by RBAC
+  // Auto-reset label & domain filter if current selection is restricted by RBAC
   useEffect(() => {
     if (selectedLabel !== "ALL" && !allowedLabels.includes(selectedLabel)) {
       setSelectedLabel("ALL");
     }
-  }, [selectedLabel, allowedLabels]);
+    if (selectedDomain !== "ALL" && !allowedDomains.includes(selectedDomain)) {
+      setSelectedDomain("ALL");
+    }
+  }, [selectedLabel, allowedLabels, selectedDomain, allowedDomains]);
 
   // Cypher Console
   const [cypher, setCypher] = useState("MATCH (n:Product) RETURN n LIMIT 15");
@@ -738,7 +751,7 @@ export default function GraphPanel({ lang = "vi", onSelectNode = null, initialSe
             { id: "adventureworks", label: isVi ? "ERP Doanh nghiệp" : "Enterprise ERP" },
             { id: "legal", label: isVi ? "Pháp chế CUAD" : "CUAD Legal" },
             { id: "demo", label: isVi ? "Mẫu thử" : "Demo / Sample" }
-          ].map(dom => {
+          ].filter(dom => allowedDomains.includes(dom.id)).map(dom => {
             const isSelected = selectedDomain === dom.id;
             return (
               <button
@@ -772,13 +785,13 @@ export default function GraphPanel({ lang = "vi", onSelectNode = null, initialSe
             }}
           >
             <option value="ALL">{isVi ? "Tất cả quan hệ" : "All Relationships"}</option>
-            <option value="CONTAINS_CLAUSE">CONTAINS_CLAUSE</option>
-            <option value="PARTY_TO">PARTY_TO</option>
+            {allowedDomains.includes("legal") && <option value="CONTAINS_CLAUSE">CONTAINS_CLAUSE</option>}
+            {allowedDomains.includes("legal") && <option value="PARTY_TO">PARTY_TO</option>}
             <option value="PART_OF">PART_OF</option>
             <option value="BELONGS_TO">BELONGS_TO</option>
-            <option value="CONTAINS_PRODUCT">CONTAINS_PRODUCT</option>
-            <option value="PLACED_ORDER">PLACED_ORDER</option>
-            <option value="PURCHASED">PURCHASED</option>
+            {allowedDomains.includes("adventureworks") && <option value="CONTAINS_PRODUCT">CONTAINS_PRODUCT</option>}
+            {allowedDomains.includes("adventureworks") && <option value="PLACED_ORDER">PLACED_ORDER</option>}
+            {allowedDomains.includes("adventureworks") && <option value="PURCHASED">PURCHASED</option>}
           </select>
         </div>
       </div>
@@ -1430,7 +1443,7 @@ export default function GraphPanel({ lang = "vi", onSelectNode = null, initialSe
                             Object.entries(selectedNode).filter(([k]) => !["_id", "_labels", "neighbors", "properties"].includes(k))
                           )
                         };
-                        const entries = Object.entries(mergedProps);
+                        const entries = Object.entries(mergedProps).filter(([k]) => k !== "properties");
                         if (entries.length === 0) {
                           return (
                             <tr>
@@ -1635,10 +1648,10 @@ export default function GraphPanel({ lang = "vi", onSelectNode = null, initialSe
                 </div>
                 <table style={{ width: "100%", fontSize: 12, borderCollapse: "collapse" }}>
                   <tbody>
-                    {Object.entries(selectedNode).filter(([k]) => !k.startsWith("_") && k !== "neighbors").map(([k, v]) => (
+                    {Object.entries(selectedNode).filter(([k]) => !k.startsWith("_") && k !== "neighbors" && k !== "properties").map(([k, v]) => (
                       <tr key={k} style={{ borderBottom: "1px solid var(--border-soft, #f1f5f9)" }}>
                         <td style={{ padding: "6px 4px", fontWeight: 600, color: "var(--text-3)", width: "35%" }}>{k}</td>
-                        <td style={{ padding: "6px 4px", color: "var(--text-1)", wordBreak: "break-all" }}>{String(v ?? "")}</td>
+                        <td style={{ padding: "6px 4px", color: "var(--text-1)", wordBreak: "break-all" }}>{typeof v === "object" && v !== null ? JSON.stringify(v) : String(v ?? "")}</td>
                       </tr>
                     ))}
                   </tbody>

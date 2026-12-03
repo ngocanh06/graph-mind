@@ -10,6 +10,7 @@ Triển khai PB48, PB50, PB02:
 import os
 import re
 import uuid
+import asyncio
 import hashlib
 import logging
 import tempfile
@@ -94,8 +95,14 @@ def _get_staging_dir() -> str:
     return target_dir
 
 
+_approval_table_ready = False
+
+
 async def ensure_approval_table(db: AsyncSession) -> None:
-    """Ensure knowledge_upload_approvals table exists in PostgreSQL."""
+    """Ensure knowledge_upload_approvals table exists in PostgreSQL (runs once per process)."""
+    global _approval_table_ready
+    if _approval_table_ready:
+        return
     from sqlalchemy import text
     create_sql = """
     CREATE TABLE IF NOT EXISTS knowledge_upload_approvals (
@@ -125,6 +132,7 @@ async def ensure_approval_table(db: AsyncSession) -> None:
     await db.execute(text("CREATE INDEX IF NOT EXISTS ix_kua_resource ON knowledge_upload_approvals(resource_type);"))
     await db.execute(text("CREATE INDEX IF NOT EXISTS ix_kua_dept ON knowledge_upload_approvals(department_code);"))
     await db.commit()
+    _approval_table_ready = True
 
 
 class RejectPayload(BaseModel):
@@ -295,7 +303,8 @@ async def submit_document_upload(
     if is_admin:
         canonical_dept = resolve_canonical_dept(norm_dept)
         storage_res = save_file_to_storage(content_bytes, safe_name, canonical_dept)
-        ingest_res = process_document_ingestion(
+        ingest_res = await asyncio.to_thread(
+            process_document_ingestion,
             content_bytes=content_bytes,
             filename=safe_name,
             department=canonical_dept,
@@ -532,7 +541,8 @@ async def approve_upload_request(
 
     # 2. Ingest into Neo4j & Qdrant — abort approval if ingestion fails (prevents silent PG/Graph/Vector drift)
     try:
-        ingest_res = process_document_ingestion(
+        ingest_res = await asyncio.to_thread(
+            process_document_ingestion,
             content_bytes=content_bytes,
             filename=item.file_name,
             department=canonical_dept,

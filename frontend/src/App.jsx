@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { I18N } from "./data/i18n";
 import { INITIAL_DATA } from "./data/mockData";
 import { ENTERPRISE_ROLES } from "./data/roles";
-import { fetchHealth, fetchSignals, fetchEntities, getValidTokenForUser } from "./services/api";
+import { API_BASE, getAuthHeaders, fetchHealth, fetchSignals, fetchEntities, getValidTokenForUser } from "./services/api";
 
 import Topbar from "./components/Topbar";
 import NavRail from "./components/NavRail";
@@ -72,6 +72,28 @@ const VALID_VIEWS = [
   "admin"
 ];
 
+function normalizeAppRole(r) {
+  if (!r) return "executive";
+  const s = String(r).toLowerCase().trim();
+  if (s === "admin" || s === "secops" || s === "itadmin" || s === "it_admin") return "it_admin";
+  if (s === "manager" || s === "lead" || s === "knowledge_manager" || s === "department_manager") return "knowledge_manager";
+  if (s === "ceo" || s === "cfo" || s === "lanhdao" || s === "executive") return "executive";
+  if (s === "sales" || s === "ops" || s === "user" || s === "standard" || s === "standard_user") return "standard";
+  return s;
+}
+
+function isViewAllowedForRole(targetView, userRole) {
+  const normView = (targetView === "graph" || targetView === "knowledge") ? "knowledge" : targetView;
+  const normRole = normalizeAppRole(userRole);
+  if (normRole === "it_admin") return true;
+  if (normView === "admin" || normView === "connectors") return false;
+  if (normView === "executive") return normRole === "executive";
+  if (normView === "knowledge" || normView === "sop" || normView === "sop_composer") {
+    return normRole === "executive" || normRole === "knowledge_manager";
+  }
+  return true;
+}
+
 function getInitialRouting() {
   try {
     const hasToken = Boolean(localStorage.getItem("aegis_token"));
@@ -102,24 +124,11 @@ function getInitialRouting() {
     if (VALID_VIEWS.includes(hash)) {
       return { mode: "app", view: hash };
     }
-
-    // 3. Phục hồi từ localStorage khi người dùng bấm F5
-    const savedMode = localStorage.getItem("aegis_page_mode");
-    const savedView = localStorage.getItem("aegis_current_view");
-
-    if (savedMode === "app") {
-      const activeView = (savedView === "graph" || savedView === "knowledge")
-        ? "knowledge"
-        : ((savedView && VALID_VIEWS.includes(savedView)) ? savedView : "home");
-      return { mode: "app", view: activeView };
-    }
-    if (savedMode === "login") return { mode: "login", view: "executive" };
-    if (savedMode === "landing") return { mode: "landing", view: "executive" };
   } catch (e) {
     console.error("Error determining initial route:", e);
   }
 
-  // Mặc định yêu cầu đăng nhập JWT
+  // Mặc định luôn mở trang đăng nhập đầu tiên khi chạy FE
   return { mode: "login", view: "executive" };
 }
 
@@ -148,9 +157,9 @@ export default function App() {
         const u = JSON.parse(saved);
         const canonId = (u?.id === "admin" || u?.role === "it_admin" || u?.id === "secops") ? "it_admin"
           : (u?.id === "manager" || u?.id === "lead") ? "knowledge_manager"
-          : (u?.id === "ceo" || u?.id === "cfo") ? "executive"
-          : (u?.id === "sales" || u?.id === "ops") ? "standard"
-          : (u?.id || "executive");
+            : (u?.id === "ceo" || u?.id === "cfo") ? "executive"
+              : (u?.id === "sales" || u?.id === "ops") ? "standard"
+                : (u?.id || "executive");
         if (ENTERPRISE_ROLES[canonId]) {
           return { ...ENTERPRISE_ROLES[canonId], ...u, id: canonId };
         }
@@ -177,8 +186,14 @@ export default function App() {
     dismissToast,
   } = useWatcherEvents();
 
+  const activeRole = role || currentUser?.role || currentUser?.id;
+
   const handleNavigate = (targetView, payload = null) => {
     const normView = (targetView === "graph" || targetView === "knowledge") ? "knowledge" : targetView;
+    if (!isViewAllowedForRole(normView, activeRole)) {
+      setView("home");
+      return;
+    }
     if (normView === "documents" && payload) {
       setSelectedDocId(payload);
     } else if (normView === "knowledge") {
@@ -189,6 +204,15 @@ export default function App() {
     }
     setView(normView);
   };
+
+  useEffect(() => {
+    if (pageMode === "app" && !isViewAllowedForRole(view, activeRole)) {
+      setView("home");
+      try {
+        window.history.replaceState(null, "", window.location.pathname + "#home");
+      } catch (e) { }
+    }
+  }, [pageMode, view, activeRole]);
 
   const workspaceRef = useRef(null);
   useEffect(() => {
@@ -256,14 +280,22 @@ export default function App() {
       } else if (hash === "landing") {
         setPageMode("landing");
       } else if (VALID_VIEWS.includes(hash)) {
+        const target = hash === "graph" ? "knowledge" : hash;
         setPageMode("app");
-        setView(hash === "graph" ? "knowledge" : hash);
+        if (isViewAllowedForRole(target, activeRole)) {
+          setView(target);
+        } else {
+          setView("home");
+          try {
+            window.history.replaceState(null, "", window.location.pathname + "#home");
+          } catch (e) { }
+        }
       }
     };
 
     window.addEventListener("hashchange", handleHashChange);
     return () => window.removeEventListener("hashchange", handleHashChange);
-  }, []);
+  }, [activeRole]);
 
   // Check Python FastAPI backend
   useEffect(() => {
@@ -297,8 +329,15 @@ export default function App() {
 
   const handleLogout = () => {
     try {
+      const headers = getAuthHeaders();
+      fetch(`${API_BASE}/v1/auth/logout`, { method: "POST", headers }).catch(() => { });
+    } catch (e) { }
+    try {
       localStorage.removeItem("aegis_token");
       localStorage.removeItem("aegis_auth_user");
+      localStorage.removeItem("aegis_user");
+      localStorage.removeItem("aegis_page_mode");
+      localStorage.removeItem("aegis_current_view");
     } catch (e) { }
     setPageMode("login");
   };
@@ -379,177 +418,177 @@ export default function App() {
   // 3. ENTERPRISE WORKSPACE (ROLE-AWARE)
   return (
     <ErrorBoundary>
-    <div className="app-container" style={{ display: "flex", flexDirection: "row", height: "100vh", width: "100vw", overflow: "hidden", background: "var(--bg-app)" }}>
-      {/* Modern SaaS Watcher Toast Preview */}
-      <WatcherToast
-        event={toastEvent}
-        onDismiss={dismissToast}
-        lang={lang}
-        onNavigate={handleNavigate}
-      />
-
-      {/* ── 1. FULL VERTICAL SIDEBAR (100% HEIGHT) ───────────────── */}
-      <NavRail
-        currentView={view}
-        onNavigate={handleNavigate}
-        onOpenLanding={() => setPageMode("landing")}
-        onLogout={handleLogout}
-        isOpen={isRailOpen}
-        onToggleOpen={() => setIsRailOpen(!isRailOpen)}
-        t={t}
-        lang={lang}
-        role={role}
-        currentUser={currentUser}
-        onRoleChange={handleRoleChange}
-      />
-
-      {/* ── 2. MAIN COLUMN: HEADER CONNECTED TO SIDEBAR + WORKSPACE ── */}
-      <div className="shell" style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, height: "100vh", overflow: "hidden", background: "var(--bg-app)" }}>
-        <Topbar
-          view={view}
+      <div className="app-container" style={{ display: "flex", flexDirection: "row", height: "100vh", width: "100vw", overflow: "hidden", background: "var(--bg-app)" }}>
+        {/* Modern SaaS Watcher Toast Preview */}
+        <WatcherToast
+          event={toastEvent}
+          onDismiss={dismissToast}
           lang={lang}
-          theme={theme}
-          role={role}
-          currentUser={currentUser}
-          onThemeChange={setTheme}
-          onLangChange={setLang}
-          onRoleChange={handleRoleChange}
-          onOpenLanding={() => setPageMode("landing")}
-          onLogout={handleLogout}
           onNavigate={handleNavigate}
-          t={t}
-          apiConnected={apiConnected}
-          notifEvents={notifEvents}
-          notifUnreadCount={notifUnreadCount}
-          notifReadIds={notifReadIds}
-          onMarkNotifRead={markNotifRead}
-          onMarkAllNotifRead={markAllNotifRead}
         />
 
-        <main ref={workspaceRef} className="workspace" style={{ flex: 1, minHeight: 0, minWidth: 0, overflowY: "auto", overflowX: "hidden", background: "var(--base)" }}>
-          {view === "home" && (
-            <HomeView
-              onNavigate={handleNavigate}
-              role={role}
-              currentUser={currentUser}
-              lang={lang}
-              t={t}
-            />
-          )}
+        {/* ── 1. FULL VERTICAL SIDEBAR (100% HEIGHT) ───────────────── */}
+        <NavRail
+          currentView={view}
+          onNavigate={handleNavigate}
+          onOpenLanding={() => setPageMode("landing")}
+          onLogout={handleLogout}
+          isOpen={isRailOpen}
+          onToggleOpen={() => setIsRailOpen(!isRailOpen)}
+          t={t}
+          lang={lang}
+          role={role}
+          currentUser={currentUser}
+          onRoleChange={handleRoleChange}
+        />
 
-          {view === "executive" && (
-            <ExecutiveView
-              entities={entities}
-              selectedEntity={selectedEntity}
-              onSelectEntity={setSelectedEntity}
-              signals={signals}
-              onNavigate={handleNavigate}
-              t={t}
-              lang={lang}
-              role={role}
-              currentUser={currentUser}
-            />
-          )}
+        {/* ── 2. MAIN COLUMN: HEADER CONNECTED TO SIDEBAR + WORKSPACE ── */}
+        <div className="shell" style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, height: "100vh", overflow: "hidden", background: "var(--bg-app)" }}>
+          <Topbar
+            view={view}
+            lang={lang}
+            theme={theme}
+            role={role}
+            currentUser={currentUser}
+            onThemeChange={setTheme}
+            onLangChange={setLang}
+            onRoleChange={handleRoleChange}
+            onOpenLanding={() => setPageMode("landing")}
+            onLogout={handleLogout}
+            onNavigate={handleNavigate}
+            t={t}
+            apiConnected={apiConnected}
+            notifEvents={notifEvents}
+            notifUnreadCount={notifUnreadCount}
+            notifReadIds={notifReadIds}
+            onMarkNotifRead={markNotifRead}
+            onMarkAllNotifRead={markAllNotifRead}
+          />
 
-          {view === "copilot" && (
-            <CopilotView
-              onNavigate={handleNavigate}
-              t={t}
-              lang={lang}
-              apiConnected={apiConnected}
-              role={role}
-              currentUser={currentUser}
-              initialQuery={initialCopilotQuery}
-              onClearInitialQuery={() => setInitialCopilotQuery("")}
-            />
-          )}
+          <main ref={workspaceRef} className="workspace" style={{ flex: 1, minHeight: 0, minWidth: 0, overflowY: "auto", overflowX: "hidden", background: "var(--base)" }}>
+            {view === "home" && (
+              <HomeView
+                onNavigate={handleNavigate}
+                role={role}
+                currentUser={currentUser}
+                lang={lang}
+                t={t}
+              />
+            )}
 
-          {(view === "knowledge" || view === "graph") && (
-            <KnowledgeView
-              entities={entities}
-              selectedEntity={selectedEntity}
-              onSelectEntity={setSelectedEntity}
-              onUpdateEntity={handleUpdateEntity}
-              onNavigate={handleNavigate}
-              t={t}
-              lang={lang}
-              role={role}
-              currentUser={currentUser}
-            />
-          )}
+            {view === "executive" && isViewAllowedForRole("executive", activeRole) && (
+              <ExecutiveView
+                entities={entities}
+                selectedEntity={selectedEntity}
+                onSelectEntity={setSelectedEntity}
+                signals={signals}
+                onNavigate={handleNavigate}
+                t={t}
+                lang={lang}
+                role={role}
+                currentUser={currentUser}
+              />
+            )}
 
-          {view === "explorer" && (
-            <div style={{ height: "100%", overflowY: "auto" }}>
-              <KnowledgeExplorerView lang={lang} />
-            </div>
-          )}
+            {view === "copilot" && (
+              <CopilotView
+                onNavigate={handleNavigate}
+                t={t}
+                lang={lang}
+                apiConnected={apiConnected}
+                role={role}
+                currentUser={currentUser}
+                initialQuery={initialCopilotQuery}
+                onClearInitialQuery={() => setInitialCopilotQuery("")}
+              />
+            )}
 
-          {view === "search" && (
-            <SearchView
-              onNavigate={handleNavigate}
-              onSelectEntity={setSelectedEntity}
-              t={t}
-              lang={lang}
-              role={role}
-              currentUser={currentUser}
-            />
-          )}
+            {(view === "knowledge" || view === "graph") && isViewAllowedForRole("knowledge", activeRole) && (
+              <KnowledgeView
+                entities={entities}
+                selectedEntity={selectedEntity}
+                onSelectEntity={setSelectedEntity}
+                onUpdateEntity={handleUpdateEntity}
+                onNavigate={handleNavigate}
+                t={t}
+                lang={lang}
+                role={role}
+                currentUser={currentUser}
+              />
+            )}
 
-          {view === "connectors" && <ConnectorsView t={t} lang={lang} />}
+            {view === "explorer" && (
+              <div style={{ height: "100%", overflowY: "auto" }}>
+                <KnowledgeExplorerView lang={lang} />
+              </div>
+            )}
 
-          {view === "risk" && (
-            <RiskView
-              onNavigate={handleNavigate}
-              t={t}
-              lang={lang}
-              role={role}
-              currentUser={currentUser}
-            />
-          )}
+            {view === "search" && (
+              <SearchView
+                onNavigate={handleNavigate}
+                onSelectEntity={setSelectedEntity}
+                t={t}
+                lang={lang}
+                role={role}
+                currentUser={currentUser}
+              />
+            )}
 
-          {view === "documents" && (
-            <DocumentsView
-              initialDocId={selectedDocId}
-              onNavigate={handleNavigate}
-              t={t}
-              lang={lang}
-              role={role}
-              currentUser={currentUser}
-            />
-          )}
+            {view === "connectors" && isViewAllowedForRole("connectors", activeRole) && <ConnectorsView t={t} lang={lang} />}
 
-          {(view === "sop" || view === "sop_composer") && (
-            <SopView
-              onNavigate={handleNavigate}
-              t={t}
-              lang={lang}
-              role={role}
-              currentUser={currentUser}
-              initialMode={view === "sop_composer" ? "composer" : "list"}
-            />
-          )}
+            {view === "risk" && (
+              <RiskView
+                onNavigate={handleNavigate}
+                t={t}
+                lang={lang}
+                role={role}
+                currentUser={currentUser}
+              />
+            )}
 
-          {(view === "reports" || view === "department_report") && (
-            <ReportsView
-              onNavigate={handleNavigate}
-              t={t}
-              lang={lang}
-              role={role}
-              currentUser={currentUser}
-              initialMode={view === "department_report" ? "department" : undefined}
-            />
-          )}
+            {view === "documents" && (
+              <DocumentsView
+                initialDocId={selectedDocId}
+                onNavigate={handleNavigate}
+                t={t}
+                lang={lang}
+                role={role}
+                currentUser={currentUser}
+              />
+            )}
 
-          {view === "admin" && (
-            <AdminView
-              onNavigate={handleNavigate}
-              t={t}
-              lang={lang}
-            />
-          )}
-        </main>
+            {(view === "sop" || view === "sop_composer") && isViewAllowedForRole("sop", activeRole) && (
+              <SopView
+                onNavigate={handleNavigate}
+                t={t}
+                lang={lang}
+                role={role}
+                currentUser={currentUser}
+                initialMode={view === "sop_composer" ? "composer" : "list"}
+              />
+            )}
+
+            {(view === "reports" || view === "department_report") && (
+              <ReportsView
+                onNavigate={handleNavigate}
+                t={t}
+                lang={lang}
+                role={role}
+                currentUser={currentUser}
+                initialMode={view === "department_report" ? "department" : undefined}
+              />
+            )}
+
+            {view === "admin" && isViewAllowedForRole("admin", activeRole) && (
+              <AdminView
+                onNavigate={handleNavigate}
+                t={t}
+                lang={lang}
+              />
+            )}
+          </main>
+        </div>
       </div>
-    </div>
     </ErrorBoundary>
   );
 }

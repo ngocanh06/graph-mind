@@ -57,7 +57,7 @@ async def test_get_user_scope_reads_policy_per_department():
     assert scope.is_unrestricted is False
     assert scope.canonical_dept == "sales"
     assert scope.allowed_resources == {"SALES"}
-    assert scope.allowed_depts == {"sales"}
+    assert scope.allowed_depts == {"sales", "common", "public", "general"}
     assert scope.is_department_allowed("sales") is True
     assert scope.is_department_allowed("legal") is False
 
@@ -103,4 +103,4 @@ async def test_get_user_scope_fail_closed_on_policy_error():
     assert scope.allowed_resources == {"SALES"}
     assert "IT" not in scope.allowed_resources
     assert "RND" not in scope.allowed_resources
-    assert scope.allowed_depts == {"sales"}
+    assert scope.allowed_depts == {"sales", "common", "public", "general"}

@@ -57,9 +57,10 @@ def verify_grounded_figures(
         if t:
             all_evidence.append(t)
     for ge in (graph_entities or []):
-        s = ge.get("snippet") or ge.get("grounded_answer") or ""
-        if s:
-            all_evidence.append(s)
+        for key in ("snippet", "grounded_answer"):
+            val = ge.get(key)
+            if val:
+                all_evidence.append(str(val))
 
     evidence_blob = " ".join(all_evidence)
     if not evidence_blob:

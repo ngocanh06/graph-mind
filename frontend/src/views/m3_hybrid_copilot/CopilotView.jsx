@@ -33,33 +33,25 @@ function formatCitationDocTitle(rawName) {
   return name.replace(/[_-]+/g, " ");
 }
 
-function formatInlineMetrics(text) {
-  if (!text) return null;
-
-  // 1. Loại bỏ triệt để các ký tự markdown thô ** gây rối mắt giao diện
-  let cleanText = typeof text === "string" ? text : String(text);
-  cleanText = cleanText.replace(/\*\*/g, "");
-
-  // 2. Chuẩn hóa trường hợp thiếu tên hiển thị: "( #29715 )" hoặc "(#29715)" -> "Khách hàng #29715"
-  cleanText = cleanText.replace(/\(\s*(#\d+)\s*\)/g, "($1)");
-  cleanText = cleanText.replace(/^\s*\(\s*(#\d+)\s*\)/g, "Khách hàng $1");
-  cleanText = cleanText.replace(/:\s*\(\s*(#\d+)\s*\)/g, ": Khách hàng $1");
+function formatMetricTokens(segment, keyPrefix = "") {
+  if (!segment) return null;
 
   // Regex bắt các cụm tiền tệ, đơn hàng, mã khách hàng, số ngày/thời hạn, và tên điều khoản/hợp đồng
-  const parts = cleanText.split(/(\$[\d,.]+\s*(?:triệu USD|tỷ USD|USD|M|K)?|\b\d{1,3}(?:,\d{3})+\s*(?:đơn hàng|đơn|khách hàng)?|\b\d{3,6}\s*(?:đơn hàng|đơn)\b|#\d+|\b\d+\s*(?:ngày|tháng|năm)\b|'Exhibit\s+[^']+'|UPJOHN\s+INC[,\w\-/\.]*|Pfizer\s+Inc\.)/gi);
+  const parts = segment.split(/(\$[\d,.]+\s*(?:triệu USD|tỷ USD|USD|M|K)?|\b\d{1,3}(?:,\d{3})+\s*(?:đơn hàng|đơn|khách hàng)?|\b\d{3,6}\s*(?:đơn hàng|đơn)\b|#\d+|\b\d+\s*(?:ngày|tháng|năm)\b|'Exhibit\s+[^']+'|UPJOHN\s+INC[,\w\-/\.]*|Pfizer\s+Inc\.)/gi);
 
   return parts.map((part, i) => {
+    const k = `${keyPrefix}-${i}`;
     if (/^\$[\d,.]+/i.test(part)) {
       return (
         <strong
-          key={i}
+          key={k}
           style={{
             color: "var(--blue)",
             background: "var(--blue-soft)",
             padding: "1px 6px",
-            borderRadius: "var(--r-xs, 4px)",
+            borderRadius: "var(--r-sm, 4px)",
             fontFamily: "var(--f-mono, monospace)",
-            fontSize: "0.95em",
+            fontSize: "0.94em",
             fontWeight: 700
           }}
         >
@@ -70,14 +62,14 @@ function formatInlineMetrics(text) {
     if (/\b\d+\s*(?:ngày|tháng|năm)\b/i.test(part)) {
       return (
         <strong
-          key={i}
+          key={k}
           style={{
-            color: "#d97706",
-            background: "rgba(245, 158, 11, 0.12)",
+            color: "var(--amber, #d97706)",
+            background: "var(--amber-soft, rgba(245, 158, 11, 0.12))",
             padding: "1px 6px",
-            borderRadius: "var(--r-xs, 4px)",
+            borderRadius: "var(--r-sm, 4px)",
             fontWeight: 700,
-            fontSize: "0.95em"
+            fontSize: "0.94em"
           }}
         >
           {part}
@@ -87,12 +79,12 @@ function formatInlineMetrics(text) {
     if (/^'Exhibit/i.test(part)) {
       return (
         <span
-          key={i}
+          key={k}
           style={{
             color: "var(--blue)",
-            background: "rgba(37,99,235,0.08)",
+            background: "var(--blue-soft)",
             padding: "1px 6px",
-            borderRadius: "var(--r-xs, 4px)",
+            borderRadius: "var(--r-sm, 4px)",
             fontFamily: "var(--f-mono, monospace)",
             fontWeight: 600,
             fontSize: "0.92em"
@@ -105,12 +97,12 @@ function formatInlineMetrics(text) {
     if (/UPJOHN|Pfizer/i.test(part)) {
       return (
         <strong
-          key={i}
+          key={k}
           style={{
             color: "var(--text-1)",
-            background: "var(--surface-3, rgba(0,0,0,0.06))",
+            background: "var(--surface-3)",
             padding: "1px 6px",
-            borderRadius: "var(--r-xs, 4px)",
+            borderRadius: "var(--r-sm, 4px)",
             fontWeight: 700
           }}
         >
@@ -120,13 +112,7 @@ function formatInlineMetrics(text) {
     }
     if (/\b\d+[\d,]*\s*(?:đơn hàng|đơn|khách hàng)/i.test(part)) {
       return (
-        <span
-          key={i}
-          style={{
-            fontWeight: 700,
-            color: "var(--text-1)"
-          }}
-        >
+        <span key={k} style={{ fontWeight: 700, color: "var(--text-1)" }}>
           {part}
         </span>
       );
@@ -134,10 +120,10 @@ function formatInlineMetrics(text) {
     if (/^#\d+/.test(part)) {
       return (
         <span
-          key={i}
+          key={k}
           style={{
             fontFamily: "var(--f-mono, monospace)",
-            color: "#0891b2",
+            color: "var(--blue)",
             fontWeight: 600
           }}
         >
@@ -146,6 +132,31 @@ function formatInlineMetrics(text) {
       );
     }
     return part;
+  });
+}
+
+function formatInlineMetrics(text) {
+  if (!text) return null;
+
+  let cleanText = typeof text === "string" ? text : String(text);
+
+  // Chuẩn hóa trường hợp thiếu tên hiển thị: "( #29715 )" hoặc "(#29715)" -> "Khách hàng #29715"
+  cleanText = cleanText.replace(/\(\s*(#\d+)\s*\)/g, "($1)");
+  cleanText = cleanText.replace(/^\s*\(\s*(#\d+)\s*\)/g, "Khách hàng $1");
+  cleanText = cleanText.replace(/:\s*\(\s*(#\d+)\s*\)/g, ": Khách hàng $1");
+
+  // Bảo toàn cụm in đậm **...** thay vì xóa thô, đồng thời dọn ký tự * lẻ
+  const segments = cleanText.split(/(\*\*[^*]+\*\*)/g);
+  return segments.map((seg, idx) => {
+    if (seg.startsWith("**") && seg.endsWith("**") && seg.length > 4) {
+      return (
+        <strong key={`b-${idx}`} style={{ fontWeight: 700, color: "var(--text-1)" }}>
+          {formatMetricTokens(seg.slice(2, -2), `b${idx}`)}
+        </strong>
+      );
+    }
+    const cleaned = seg.replace(/\*\*/g, "").replace(/(^|\s)\*(?=\S)|(?<=\S)\*(\s|$)/g, "$1$2");
+    return <React.Fragment key={`t-${idx}`}>{formatMetricTokens(cleaned, `t${idx}`)}</React.Fragment>;
   });
 }
 
@@ -346,104 +357,470 @@ function parseTableLines(tableLines) {
   return { headers, dataRows };
 }
 
+function stripOuterEmphasis(raw) {
+  let t = raw.trim().replace(/^#{1,4}\s+/, "");
+  if (/^\*\*[\s\S]+\*\*$/.test(t)) t = t.slice(2, -2).trim();
+  else if (/^\*[^*][\s\S]*\*$/.test(t)) t = t.slice(1, -1).trim();
+  // Dọn ký tự * thừa ở đầu/cuối nếu chỉ có 1 dấu * lẻ
+  if (t.startsWith("*") && !t.startsWith("**") && (t.match(/\*/g) || []).length === 1) {
+    t = t.slice(1).trim();
+  }
+  if (t.endsWith("*") && !t.endsWith("**") && (t.match(/\*/g) || []).length === 1) {
+    t = t.slice(0, -1).trim();
+  }
+  return t;
+}
+
+function parseKeyValueLine(content) {
+  const clean = content.replace(/\*\*/g, "").trim();
+  const colonIdx = clean.indexOf(":");
+  if (colonIdx <= 1 || colonIdx > 95) return null;
+  const label = clean.slice(0, colonIdx).trim();
+  const value = clean.slice(colonIdx + 1).trim();
+  // Tránh nhầm URL (http:, https:) hoặc giờ (12:30)
+  if (/^(https?|ftp)$/i.test(label) || /^\d+$/.test(label)) return null;
+  if (label.length < 2) return null;
+  return { label, value };
+}
+
 function renderFormattedMessage(text, isVi = true) {
   if (!text) return null;
 
-  // 1. Chuẩn hóa phân tách dòng triệt để
-  let str = text;
-  // Tách số đầu mục dính liền: "sau: 1. AAA" hoặc "2014. 2. BBB"
+  // 1. Chuẩn hóa phân tách dòng nhưng bảo toàn thụt lề để nhận diện nhóm con
+  let str = String(text).replace(/\r\n/g, "\n");
   str = str.replace(/([.:])\s+(\d+[\.\)])\s+/g, "$1\n$2 ");
   str = str.replace(/([)\]])\s+(\d+[\.\)])\s+/g, "$1\n$2 ");
-  // Tách gạch đầu dòng dính liền sau dấu câu: "sau: - Năm 2011" hoặc "...; - Mục 2" (không tách dấu gạch nối giữa câu)
-  str = str.replace(/([.:;])\s+([-\*•])\s+/g, "$1\n$2 ");
-  // Tách cụ thể / ví dụ nếu dính liền
+  // Chỉ tách gạch đầu dòng khi có khoảng trắng sau dấu - hoặc • (không chạm vào **bold**)
+  str = str.replace(/([.:;])\s+([-•])\s+/g, "$1\n$2 ");
+  str = str.replace(/([^\n])\s+(\*\*Phần\s+\d+\s*:)/gi, "$1\n$2");
   str = str.replace(/([.:])\s+(Cụ thể:?|Ví dụ:?|Lưu ý:?)/g, "$1\n$2");
-  // Tách mốc năm dính liền nếu có: "... đơn. Năm 2012..." hoặc "Cụ thể, doanh thu năm 2011..."
-  str = str.replace(/([.:])\s+(Năm \d{4}:?|Đến năm \d{4},?|Vào năm \d{4},?|Trong năm \d{4},?)/g, "$1\n- $2");
+  str = str.replace(/([.:])\s+(Năm \d{4}:?|Đến năm \d{4},?|Vào năm \d{4},?|Trong năm \d{4},?)/g, "$1\n$2");
 
-  const rawLines = str.split("\n").map(l => l.trim()).filter(Boolean);
+  const rawEntries = str
+    .split("\n")
+    .map((raw) => ({
+      indent: (raw.match(/^(\s*)/)?.[1] || "").length,
+      text: raw.trim()
+    }))
+    .filter((entry) => entry.text.length > 0);
 
-  // Ghép các dòng bị ngắt lửng lơ giữa chừng do dấu ngoặc đơn chưa đóng hoặc dấu nối
-  const lines = [];
-  for (let k = 0; k < rawLines.length; k++) {
-    const cur = rawLines[k];
-    const prev = lines[lines.length - 1];
+  // Ghép các dòng bị ngắt lửng lơ do dấu ngoặc đơn chưa đóng
+  const entries = [];
+  for (let k = 0; k < rawEntries.length; k++) {
+    const cur = rawEntries[k];
+    const prev = entries[entries.length - 1];
     if (prev) {
-      const openParens = (prev.match(/\(/g) || []).length;
-      const closeParens = (prev.match(/\)/g) || []).length;
+      const openParens = (prev.text.match(/\(/g) || []).length;
+      const closeParens = (prev.text.match(/\)/g) || []).length;
       if (openParens > closeParens) {
-        // Dòng trước chưa đóng ngoặc đơn (ví dụ: "(89.8%"), ghép dòng tiếp theo vào
-        const cleanCur = cur.replace(/^[-*•—–]\s*/, "");
-        lines[lines.length - 1] = `${prev} — ${cleanCur}`;
+        const cleanCur = cur.text.replace(/^(?:[-•—–]\s*|\*\s+)/, "");
+        prev.text = `${prev.text} — ${cleanCur}`;
         continue;
       }
     }
-    lines.push(cur);
+    entries.push({ ...cur });
   }
 
-  // Group into blocks: code, table, lines
-  const blocks = [];
+  // 2. Phân loại từng dòng thành block có ngữ nghĩa
+  const tokens = [];
   let i = 0;
-  while (i < lines.length) {
-    const line = lines[i];
+  while (i < entries.length) {
+    const { text: line, indent } = entries[i];
 
-    // Check code block
     if (line.startsWith("```")) {
       const lang = line.replace(/^```/, "").trim();
       const codeLines = [];
       i++;
-      while (i < lines.length && !lines[i].startsWith("```")) {
-        codeLines.push(lines[i]);
+      while (i < entries.length && !entries[i].text.startsWith("```")) {
+        codeLines.push(entries[i].text);
         i++;
       }
-      if (i < lines.length && lines[i].startsWith("```")) {
-        i++;
-      }
-      blocks.push({ type: "code", lang, content: codeLines.join("\n") });
+      if (i < entries.length && entries[i].text.startsWith("```")) i++;
+      tokens.push({ type: "code", lang, content: codeLines.join("\n"), indent });
       continue;
     }
 
-    // Check table block
-    if (line.startsWith("|") && line.endsWith("|") && i + 1 < lines.length && /\|?\s*:?-+:?\s*\|/.test(lines[i + 1])) {
+    if (line.startsWith("|") && line.endsWith("|") && i + 1 < entries.length && /\|?\s*:?-+:?\s*\|/.test(entries[i + 1].text)) {
       const tableLines = [line];
       i++;
-      while (i < lines.length && lines[i].startsWith("|") && lines[i].endsWith("|")) {
-        tableLines.push(lines[i]);
+      while (i < entries.length && entries[i].text.startsWith("|") && entries[i].text.endsWith("|")) {
+        tableLines.push(entries[i].text);
         i++;
       }
-      blocks.push({ type: "table", lines: tableLines });
+      tokens.push({ type: "table", lines: tableLines, indent });
       continue;
     }
 
-    blocks.push({ type: "line", content: line });
+    // Nhận diện tiêu đề phần: "## ...", "**Phần 1: ...**", "Phần 1: ..."
+    const unwrapped = stripOuterEmphasis(line);
+    const partMatch = unwrapped.match(/^(?:Phần|Mục|Part|Section)\s+(\d+|[IVX]+)\s*[:.\-–—]\s*(.+)$/i);
+    if (partMatch) {
+      const num = partMatch[1];
+      let titleText = partMatch[2].trim();
+      let subtitle = "";
+      const subMatch = titleText.match(/^(.+?)\s*\(([^()]{3,60})\)\s*$/);
+      if (subMatch) {
+        titleText = subMatch[1].trim();
+        subtitle = subMatch[2].trim();
+      }
+      tokens.push({ type: "section", num, title: titleText, subtitle, indent });
+      i++;
+      continue;
+    }
+
+    if (/^#{1,3}\s+/.test(line)) {
+      tokens.push({ type: "section", num: "", title: unwrapped, subtitle: "", indent });
+      i++;
+      continue;
+    }
+
+    // Tiêu đề tài liệu / mở bài in đậm ở dòng đầu tiên
+    const isWrappedBold = /^\*\*[\s\S]+\*\*$/.test(line) || /^\*[^*][\s\S]*\*?$/.test(line);
+    if (tokens.length === 0 && (isWrappedBold || /^(?:Bài tóm tắt|Tóm tắt hợp đồng|Tóm tắt tài liệu|Báo cáo tóm tắt|Executive Summary)\b/i.test(unwrapped))) {
+      tokens.push({ type: "docTitle", text: unwrapped, indent });
+      i++;
+      continue;
+    }
+
+    // Lưu ý / Cảnh báo
+    const noticeMatch = unwrapped.match(/^\(?\s*(chú ý|lưu ý|ghi chú|cảnh báo)\s*:\s*(.+?)\)?$/i);
+    if (noticeMatch) {
+      tokens.push({ type: "notice", label: noticeMatch[1], content: noticeMatch[2], indent });
+      i++;
+      continue;
+    }
+
+    // Trích dẫn nguyên văn hợp đồng
+    const quoteMatch = line.match(/^["'“]([\s\S]+?)["'”]?$/);
+    if (quoteMatch || /^BY AND BETWEEN/i.test(line)) {
+      tokens.push({ type: "quote", content: quoteMatch ? quoteMatch[1] : line, indent });
+      i++;
+      continue;
+    }
+
+    // Mục đánh số (1., 2., 3.)
+    const numMatch = line.match(/^(\d+)[\.\)]\s+(.+)/);
+    if (numMatch) {
+      tokens.push({ type: "numbered", num: numMatch[1], content: numMatch[2], indent });
+      i++;
+      continue;
+    }
+
+    // Kiểm tra dòng gạch đầu dòng thực sự (bắt buộc có khoảng trắng sau * để không bắt nhầm **bold**)
+    const bulletMatch = line.match(/^(?:[-•]\s+|\*\s+)(.+)/);
+    const bodyText = bulletMatch ? bulletMatch[1].trim() : line;
+
+    // Kiểm tra định dạng "Nhãn: Giá trị" (cả có và không có gạch đầu dòng)
+    const kv = parseKeyValueLine(bodyText);
+    if (kv && (bulletMatch || kv.label.length <= 65)) {
+      // Nếu là tiêu đề chuyển đoạn ngắn không có giá trị như "Cụ thể:", "Tóm lại:"
+      if (!kv.value && /^(cụ thể|tóm lại|kết luận|ghi chú|khuyến nghị|phân tích|đánh giá)$/i.test(kv.label)) {
+        tokens.push({ type: "subheading", text: kv.label, indent });
+      } else {
+        tokens.push({ type: "kv", label: kv.label, value: kv.value, indent, wasBullet: Boolean(bulletMatch) });
+      }
+      i++;
+      continue;
+    }
+
+    if (bulletMatch) {
+      tokens.push({ type: "point", content: bodyText, indent });
+      i++;
+      continue;
+    }
+
+    if (isWrappedBold && unwrapped.length <= 90) {
+      tokens.push({ type: "subheading", text: unwrapped, indent });
+      i++;
+      continue;
+    }
+
+    tokens.push({ type: "paragraph", content: line, indent });
     i++;
   }
 
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      {blocks.map((block, idx) => {
-        if (block.type === "code") {
-          return <CodeBlockBox key={idx} code={block.content} lang={block.lang} />;
+  // 3. Hậu xử lý: ghép nhãn trống (vd: "Quy định về sửa đổi...:" + dòng con bên dưới) để không tạo dòng cụt
+  const merged = [];
+  for (let t = 0; t < tokens.length; t++) {
+    const cur = tokens[t];
+    if (cur.type === "kv" && !cur.value) {
+      const next = tokens[t + 1];
+      // Trường hợp 1: dòng kế tiếp là 1 hoặc nhiều dòng văn bản/ý giải thích không có key riêng -> gộp thành value
+      if (next && (next.type === "point" || next.type === "paragraph")) {
+        const collected = [];
+        while (
+          t + 1 < tokens.length &&
+          (tokens[t + 1].type === "point" || tokens[t + 1].type === "paragraph")
+        ) {
+          t++;
+          collected.push(tokens[t].content);
         }
+        merged.push({
+          type: "kv",
+          label: cur.label,
+          value: collected.length === 1 ? collected[0] : "",
+          details: collected.length > 1 ? collected : null
+        });
+        continue;
+      }
 
-        if (block.type === "table") {
-          const tableData = parseTableLines(block.lines);
-          if (!tableData) return null;
-          return (
+      // Trường hợp 2: có các mục con thụt lề (vd: "Các bên tham gia:" -> "  - Bên cấp phép: ...")
+      if (next && next.type === "kv" && next.indent > cur.indent) {
+        const subItems = [];
+        while (t + 1 < tokens.length && tokens[t + 1].type === "kv" && tokens[t + 1].indent > cur.indent) {
+          t++;
+          subItems.push(tokens[t]);
+        }
+        merged.push({ type: "kvGroup", label: cur.label, items: subItems });
+        continue;
+      }
+
+      // Trường hợp 3: nhãn nhóm số nhiều không thụt lề nhưng theo sau bởi các mục con (kv hoặc list)
+      if (
+        next &&
+        ((next.type === "kv" && next.value) || next.type === "point" || next.type === "numbered" || next.type === "list") &&
+        /^(các bên|các điều khoản|các trường hợp|danh sách|thành phần|chi tiết|top\s+\d)/i.test(cur.label)
+      ) {
+        merged.push({ type: "kvGroupHeader", label: cur.label });
+        continue;
+      }
+
+      // Trường hợp 4: trường thông tin thực sự bỏ trống (vd: "Ngày có hiệu lực:")
+      merged.push({ type: "kv", label: cur.label, value: "", isEmpty: true });
+      continue;
+    }
+
+    merged.push(cur);
+  }
+
+  // 4. Gom các block nằm dưới mỗi "section" thành Section Card rõ ràng
+  const sections = [];
+  let currentSection = null;
+  for (const item of merged) {
+    if (item.type === "section") {
+      currentSection = {
+        type: "sectionCard",
+        num: item.num,
+        title: item.title,
+        subtitle: item.subtitle,
+        children: []
+      };
+      sections.push(currentSection);
+    } else if (currentSection) {
+      currentSection.children.push(item);
+    } else {
+      sections.push(item);
+    }
+  }
+
+  // Helper: gom các chuỗi kv/point liền kề để render gọn gàng, hạn chế tối đa gạch đầu dòng
+  const renderBlockList = (list, keyPrefix) => {
+    const out = [];
+    let idx = 0;
+
+    while (idx < list.length) {
+      const item = list[idx];
+
+      // Gom chuỗi kv / kvGroup / kvGroupHeader liền kề thành danh sách phân tầng sạch sẽ (0 gạch đầu dòng)
+      if (item.type === "kv" || item.type === "kvGroup" || item.type === "kvGroupHeader") {
+        const kvRun = [];
+        while (
+          idx < list.length &&
+          (list[idx].type === "kv" || list[idx].type === "kvGroup" || list[idx].type === "kvGroupHeader")
+        ) {
+          kvRun.push(list[idx]);
+          idx++;
+        }
+        out.push(
+          <div key={`${keyPrefix}-kv-${idx}`} style={{ display: "flex", flexDirection: "column" }}>
+            {kvRun.map((row, rIdx) => {
+              const isLast = rIdx === kvRun.length - 1;
+              if (row.type === "kvGroupHeader") {
+                return (
+                  <div
+                    key={rIdx}
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      color: "var(--blue)",
+                      textTransform: "uppercase",
+                      letterSpacing: "0.04em",
+                      paddingTop: rIdx === 0 ? 2 : 10,
+                      paddingBottom: 4
+                    }}
+                  >
+                    {row.label}
+                  </div>
+                );
+              }
+              if (row.type === "kvGroup") {
+                return (
+                  <div
+                    key={rIdx}
+                    style={{
+                      padding: "9px 0",
+                      borderBottom: isLast ? "none" : "1px solid var(--border-soft)"
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: 12,
+                        fontWeight: 700,
+                        color: "var(--blue)",
+                        textTransform: "uppercase",
+                        letterSpacing: "0.03em",
+                        marginBottom: 6
+                      }}
+                    >
+                      {row.label}
+                    </div>
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                        gap: 8
+                      }}
+                    >
+                      {row.items.map((sub, sIdx) => (
+                        <div
+                          key={sIdx}
+                          style={{
+                            background: "var(--surface)",
+                            border: "1px solid var(--border)",
+                            borderRadius: "var(--r-lg, 8px)",
+                            padding: "8px 12px"
+                          }}
+                        >
+                          <div style={{ fontSize: 11.5, fontWeight: 600, color: "var(--text-3)" }}>
+                            {sub.label}
+                          </div>
+                          <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-1)", marginTop: 2, lineHeight: 1.5 }}>
+                            {formatInlineMetrics(sub.value)}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              }
+
+              // Dòng Key-Value chuẩn
+              return (
+                <div
+                  key={rIdx}
+                  style={{
+                    padding: "8px 0",
+                    borderBottom: isLast ? "none" : "1px solid var(--border-soft)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 3
+                  }}
+                >
+                  <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-3)", letterSpacing: "0.01em" }}>
+                    {row.label}
+                  </div>
+                  {row.isEmpty ? (
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignSelf: "flex-start",
+                        fontSize: 12,
+                        fontStyle: "italic",
+                        color: "var(--text-4)",
+                        background: "var(--surface-3)",
+                        padding: "1px 8px",
+                        borderRadius: "var(--r-sm, 4px)"
+                      }}
+                    >
+                      {isVi ? "Chưa nêu rõ trong tài liệu" : "Not specified in document"}
+                    </span>
+                  ) : row.details ? (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 2 }}>
+                      {row.details.map((d, dIdx) => (
+                        <p key={dIdx} style={{ margin: 0, fontSize: 13.5, color: "var(--text-1)", lineHeight: 1.65 }}>
+                          {formatInlineMetrics(d)}
+                        </p>
+                      ))}
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: 13.5, color: "var(--text-1)", lineHeight: 1.65, wordBreak: "break-word" }}>
+                      {formatInlineMetrics(row.value)}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        );
+        continue;
+      }
+
+      // Gom các ý tường thuật ngắn: 1 ý -> đoạn văn bình thường; nhiều ý -> thanh dẫn trái tinh gọn thay cho dấu chấm tròn
+      if (item.type === "point") {
+        const points = [];
+        while (idx < list.length && list[idx].type === "point") {
+          points.push(list[idx].content);
+          idx++;
+        }
+        if (points.length === 1) {
+          out.push(
+            <p
+              key={`${keyPrefix}-pt-${idx}`}
+              style={{ margin: 0, fontSize: 13.5, color: "var(--text-1)", lineHeight: 1.65 }}
+            >
+              {formatInlineMetrics(points[0])}
+            </p>
+          );
+        } else {
+          out.push(
             <div
-              key={idx}
+              key={`${keyPrefix}-pts-${idx}`}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 8,
+                paddingLeft: 12,
+                borderLeft: "2px solid var(--border-strong)"
+              }}
+            >
+              {points.map((pt, pIdx) => (
+                <p
+                  key={pIdx}
+                  style={{ margin: 0, fontSize: 13.5, color: "var(--text-1)", lineHeight: 1.65, wordBreak: "break-word" }}
+                >
+                  {formatInlineMetrics(pt)}
+                </p>
+              ))}
+            </div>
+          );
+        }
+        continue;
+      }
+
+      if (item.type === "code") {
+        out.push(<CodeBlockBox key={`${keyPrefix}-code-${idx}`} code={item.content} lang={item.lang} />);
+        idx++;
+        continue;
+      }
+
+      if (item.type === "table") {
+        const tableData = parseTableLines(item.lines);
+        if (tableData) {
+          out.push(
+            <div
+              key={`${keyPrefix}-tbl-${idx}`}
               style={{
                 overflowX: "auto",
-                margin: "8px 0 12px 0",
-                borderRadius: "var(--r-md, 8px)",
-                border: "1px solid var(--border-soft, rgba(255,255,255,0.1))",
-                background: "var(--surface-1, rgba(0,0,0,0.15))",
-                boxShadow: "0 2px 8px rgba(0,0,0,0.06)"
+                margin: "6px 0 8px 0",
+                borderRadius: "var(--r-lg, 8px)",
+                border: "1px solid var(--border)",
+                background: "var(--surface)",
+                boxShadow: "var(--shadow-xs)"
               }}
             >
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, textAlign: "left" }}>
                 <thead>
-                  <tr style={{ background: "rgba(37,99,235,0.1)", borderBottom: "1px solid var(--border-soft, rgba(255,255,255,0.12))" }}>
+                  <tr style={{ background: "var(--blue-soft)", borderBottom: "1px solid var(--border)" }}>
                     {tableData.headers.map((h, hIdx) => (
                       <th key={hIdx} style={{ padding: "10px 14px", fontWeight: 700, color: "var(--text-1)", fontSize: 12, textTransform: "uppercase", letterSpacing: "0.03em" }}>
                         {h}
@@ -456,8 +833,8 @@ function renderFormattedMessage(text, isVi = true) {
                     <tr
                       key={rIdx}
                       style={{
-                        borderBottom: rIdx === tableData.dataRows.length - 1 ? "none" : "1px solid var(--border-soft, rgba(255,255,255,0.05))",
-                        background: rIdx % 2 === 1 ? "rgba(255,255,255,0.02)" : "transparent"
+                        borderBottom: rIdx === tableData.dataRows.length - 1 ? "none" : "1px solid var(--border-soft)",
+                        background: rIdx % 2 === 1 ? "var(--base-alt)" : "transparent"
                       }}
                     >
                       {row.map((cell, cIdx) => (
@@ -472,177 +849,264 @@ function renderFormattedMessage(text, isVi = true) {
             </div>
           );
         }
+        idx++;
+        continue;
+      }
 
-        const line = block.content;
-
-        // A. Mục đánh số danh sách: "1. Tên hợp đồng..." hoặc "1) ..."
-        const numMatch = line.match(/^(\d+)[\.\)]\s*(.+)/);
-        if (numMatch) {
-          const num = numMatch[1];
-          const content = numMatch[2];
-          return (
-            <div
-              key={idx}
-              style={{
-                display: "flex",
-                alignItems: "flex-start",
-                gap: 12,
-                padding: "10px 14px",
-                borderRadius: "var(--r-md, 10px)",
-                background: "var(--surface-1, rgba(255,255,255,0.03))",
-                border: "1px solid var(--border-soft, rgba(255,255,255,0.08))",
-                fontSize: 13.5,
-                lineHeight: 1.6,
-                boxShadow: "0 1px 2px rgba(0,0,0,0.03)"
-              }}
-            >
-              <span
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  minWidth: 24,
-                  height: 24,
-                  borderRadius: "50%",
-                  background: "var(--blue-soft, rgba(37,99,235,0.14))",
-                  border: "1px solid rgba(37,99,235,0.25)",
-                  color: "var(--blue, #3b82f6)",
-                  fontWeight: 800,
-                  fontSize: 12,
-                  flexShrink: 0,
-                  marginTop: 1
-                }}
-              >
-                {num}
-              </span>
-              <div style={{ flex: 1, color: "var(--text-1)", wordBreak: "break-word" }}>
-                {formatInlineMetrics(content)}
-              </div>
-            </div>
-          );
-        }
-
-        // B. Mục gạch đầu dòng: "- AAA", "* AAA", "• AAA"
-        const bulletMatch = line.match(/^[-*•]\s*(.+)/);
-        if (bulletMatch) {
-          const content = bulletMatch[1];
-          return (
-            <div
-              key={idx}
-              style={{
-                display: "flex",
-                alignItems: "flex-start",
-                gap: 8,
-                padding: "3px 0 3px 6px",
-                fontSize: 13.5,
-                lineHeight: 1.6,
-                color: "var(--text-1)"
-              }}
-            >
-              <span style={{ color: "var(--blue, #0284c7)", fontWeight: 700, fontSize: 16, lineHeight: 1.2, flexShrink: 0 }}>•</span>
-              <div style={{ flex: 1, wordBreak: "break-word" }}>
-                {formatInlineMetrics(content)}
-              </div>
-            </div>
-          );
-        }
-
-        // C. Lưu ý / Cảnh báo dữ liệu: "(Chú ý: ...)" hoặc "(Lưu ý: ...)"
-        const noticeMatch = line.match(/^\(?\s*(chú ý|lưu ý|ghi chú|cảnh báo)\s*:?\s*(.+?)\)?$/i);
-        if (noticeMatch) {
-          const label = noticeMatch[1];
-          const content = noticeMatch[2];
-          return (
-            <div
-              key={idx}
-              style={{
-                display: "flex",
-                alignItems: "flex-start",
-                gap: 10,
-                padding: "10px 14px",
-                borderRadius: "var(--r-md, 8px)",
-                background: "rgba(245, 158, 11, 0.08)",
-                borderLeft: "3.5px solid #f59e0b",
-                fontSize: 13,
-                lineHeight: 1.55,
-                margin: "4px 0"
-              }}
-            >
-              <AlertCircle size={15} color="#d97706" style={{ flexShrink: 0, marginTop: 2 }} />
-              <div style={{ flex: 1, color: "var(--text-1)" }}>
-                <strong style={{ color: "#d97706", textTransform: "capitalize" }}>{label}: </strong>
-                {formatInlineMetrics(content)}
-              </div>
-            </div>
-          );
-        }
-
-        // D. Trích dẫn nguyên văn hợp đồng: "..." hoặc "BY AND BETWEEN..."
-        const quoteMatch = line.match(/^["'“]([\s\S]+?)["'”]?$/);
-        if (quoteMatch || /^BY AND BETWEEN/i.test(line)) {
-          const content = quoteMatch ? quoteMatch[1] : line;
-          return (
-            <div
-              key={idx}
-              style={{
-                padding: "12px 16px",
-                borderRadius: "var(--r-md, 8px)",
-                background: "var(--surface-1, rgba(0,0,0,0.02))",
-                border: "1px solid var(--border-soft)",
-                borderLeft: "4px solid var(--blue)",
-                fontSize: 12.5,
-                fontFamily: "var(--f-mono, monospace)",
-                color: "var(--text-1)",
-                lineHeight: 1.6,
-                margin: "6px 0",
-                fontStyle: "italic"
-              }}
-            >
-              <div style={{ fontSize: 10.5, fontWeight: 700, color: "var(--blue)", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 4, fontStyle: "normal" }}>
-                {isVi ? "Trích dẫn nguyên văn điều khoản hợp đồng" : "Direct Agreement Clause Quote"}
-              </div>
-              <div style={{ whiteSpace: "pre-line" }}>
-                {formatInlineMetrics(content)}
-              </div>
-            </div>
-          );
-        }
-
-        // E. Tiêu đề / Đoạn chuyển: "Cụ thể:", "Tóm lại:"
-        if (/^(cụ thể|tóm lại|kết luận|ghi chú|khuyến nghị|phân tích|đánh giá):?/i.test(line)) {
-          return (
-            <div
-              key={idx}
-              style={{
-                fontSize: 12.5,
-                fontWeight: 700,
-                color: "var(--text-3)",
-                textTransform: "uppercase",
-                letterSpacing: "0.05em",
-                marginTop: 6,
-                marginBottom: -2
-              }}
-            >
-              {line}
-            </div>
-          );
-        }
-
-        // F. Đoạn văn bản thông thường (Intro / Outro)
-        return (
-          <p
-            key={idx}
+      if (item.type === "numbered") {
+        out.push(
+          <div
+            key={`${keyPrefix}-num-${idx}`}
             style={{
-              fontSize: 14,
-              color: "var(--text-1)",
-              lineHeight: 1.65,
-              margin: 0
+              display: "flex",
+              alignItems: "flex-start",
+              gap: 12,
+              padding: "10px 14px",
+              borderRadius: "var(--r-lg, 8px)",
+              background: "var(--base-alt)",
+              border: "1px solid var(--border)",
+              fontSize: 13.5,
+              lineHeight: 1.65
             }}
           >
-            {formatInlineMetrics(line)}
-          </p>
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                minWidth: 24,
+                height: 24,
+                borderRadius: "50%",
+                background: "var(--blue-soft)",
+                border: "1px solid rgba(8,145,178,0.25)",
+                color: "var(--blue)",
+                fontWeight: 700,
+                fontSize: 12,
+                fontFamily: "var(--f-mono)",
+                flexShrink: 0,
+                marginTop: 1
+              }}
+            >
+              {item.num}
+            </span>
+            <div style={{ flex: 1, color: "var(--text-1)", wordBreak: "break-word" }}>
+              {formatInlineMetrics(item.content)}
+            </div>
+          </div>
         );
-      })}
+        idx++;
+        continue;
+      }
+
+      if (item.type === "notice") {
+        out.push(
+          <div
+            key={`${keyPrefix}-ntc-${idx}`}
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              gap: 10,
+              padding: "10px 14px",
+              borderRadius: "var(--r-lg, 8px)",
+              background: "var(--amber-soft, rgba(245, 158, 11, 0.08))",
+              borderLeft: "3.5px solid var(--amber, #d97706)",
+              fontSize: 13,
+              lineHeight: 1.6,
+              margin: "2px 0"
+            }}
+          >
+            <AlertCircle size={15} color="var(--amber, #d97706)" style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+            <div style={{ flex: 1, color: "var(--text-1)" }}>
+              <strong style={{ color: "var(--amber, #d97706)", textTransform: "capitalize" }}>{item.label}: </strong>
+              {formatInlineMetrics(item.content)}
+            </div>
+          </div>
+        );
+        idx++;
+        continue;
+      }
+
+      if (item.type === "quote") {
+        out.push(
+          <div
+            key={`${keyPrefix}-qt-${idx}`}
+            style={{
+              padding: "12px 16px",
+              borderRadius: "var(--r-lg, 8px)",
+              background: "var(--base-alt)",
+              border: "1px solid var(--border)",
+              borderLeft: "3.5px solid var(--blue)",
+              fontSize: 12.5,
+              fontFamily: "var(--f-mono, monospace)",
+              color: "var(--text-1)",
+              lineHeight: 1.6,
+              margin: "4px 0",
+              fontStyle: "italic"
+            }}
+          >
+            <div style={{ fontSize: 10.5, fontWeight: 700, color: "var(--blue)", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 4, fontStyle: "normal" }}>
+              {isVi ? "Trích dẫn nguyên văn điều khoản hợp đồng" : "Direct Agreement Clause Quote"}
+            </div>
+            <div style={{ whiteSpace: "pre-line" }}>{formatInlineMetrics(item.content)}</div>
+          </div>
+        );
+        idx++;
+        continue;
+      }
+
+      if (item.type === "subheading") {
+        out.push(
+          <div
+            key={`${keyPrefix}-sub-${idx}`}
+            style={{
+              fontSize: 12.5,
+              fontWeight: 700,
+              color: "var(--text-2)",
+              textTransform: "uppercase",
+              letterSpacing: "0.04em",
+              marginTop: 4
+            }}
+          >
+            {item.text}
+          </div>
+        );
+        idx++;
+        continue;
+      }
+
+      if (item.type === "docTitle") {
+        out.push(
+          <div
+            key={`${keyPrefix}-title-${idx}`}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              padding: "10px 14px",
+              borderRadius: "var(--r-lg, 8px)",
+              background: "var(--blue-soft)",
+              border: "1px solid rgba(8, 145, 178, 0.2)"
+            }}
+          >
+            <FileText size={16} color="var(--blue)" style={{ flexShrink: 0 }} aria-hidden="true" />
+            <div
+              style={{
+                fontSize: 14.5,
+                fontWeight: 700,
+                color: "var(--text-1)",
+                lineHeight: 1.4,
+                letterSpacing: "-0.01em",
+                wordBreak: "break-word"
+              }}
+            >
+              {item.text}
+            </div>
+          </div>
+        );
+        idx++;
+        continue;
+      }
+
+      if (item.type === "sectionCard") {
+        out.push(
+          <section
+            key={`${keyPrefix}-sec-${idx}`}
+            style={{
+              background: "var(--base-alt)",
+              border: "1px solid var(--border)",
+              borderRadius: "var(--r-xl, 10px)",
+              padding: "14px 16px",
+              display: "flex",
+              flexDirection: "column",
+              gap: 8
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 8,
+                paddingBottom: 8,
+                borderBottom: "1px solid var(--border)"
+              }}
+            >
+              {item.num && (
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    padding: "2px 7px",
+                    borderRadius: "var(--r-sm, 4px)",
+                    background: "var(--blue-soft)",
+                    color: "var(--blue)",
+                    fontFamily: "var(--f-mono, monospace)",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    letterSpacing: "0.02em",
+                    flexShrink: 0
+                  }}
+                >
+                  {String(item.num).padStart(2, "0")}
+                </span>
+              )}
+              <h4
+                style={{
+                  margin: 0,
+                  fontSize: 13.5,
+                  fontWeight: 700,
+                  color: "var(--text-1)",
+                  lineHeight: 1.35
+                }}
+              >
+                {item.title}
+              </h4>
+              {item.subtitle && (
+                <span
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: 500,
+                    color: "var(--text-3)",
+                    marginLeft: "auto"
+                  }}
+                >
+                  {item.subtitle}
+                </span>
+              )}
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {renderBlockList(item.children, `${keyPrefix}-s${idx}`)}
+            </div>
+          </section>
+        );
+        idx++;
+        continue;
+      }
+
+      // Đoạn văn bản thông thường
+      out.push(
+        <p
+          key={`${keyPrefix}-p-${idx}`}
+          style={{
+            fontSize: 14,
+            color: "var(--text-1)",
+            lineHeight: 1.65,
+            margin: 0
+          }}
+        >
+          {formatInlineMetrics(item.content)}
+        </p>
+      );
+      idx++;
+    }
+
+    return out;
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {renderBlockList(sections, "root")}
     </div>
   );
 }

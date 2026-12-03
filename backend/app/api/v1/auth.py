@@ -11,7 +11,8 @@ from datetime import datetime, timezone
 from typing import Optional, Dict, Tuple
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
+from sqlalchemy.exc import MultipleResultsFound
 from sqlalchemy.ext.asyncio import AsyncSession
 
 try:
@@ -23,7 +24,7 @@ try:
     from app.modules.m6_admin_security.rbac import canonical_role
     from app.modules.m6_admin_security.session_service import (
         ensure_sessions_table, upsert_active_session, get_active_jti,
-        ConcurrentLoginException, clear_active_session
+        ConcurrentLoginException, clear_active_session, assert_jti_active
     )
 except ImportError:
     from core.security import create_access_token, decode_access_token, verify_password
@@ -34,7 +35,7 @@ except ImportError:
     from modules.m6_admin_security.rbac import canonical_role
     from modules.m6_admin_security.session_service import (
         ensure_sessions_table, upsert_active_session, get_active_jti,
-        ConcurrentLoginException, clear_active_session
+        ConcurrentLoginException, clear_active_session, assert_jti_active
     )
 
 router = APIRouter()
@@ -87,15 +88,22 @@ async def login(
             else:
                 _FAILED_LOGINS.pop(clean_identifier, None)
 
-    # Truy vấn người dùng theo email hoặc username
+    # Truy vấn người dùng theo email, username hoặc full_name (không phân biệt hoa thường)
     stmt = select(User).where(
         or_(
-            User.email.ilike(clean_identifier),
-            User.username.ilike(clean_identifier),
+            func.lower(User.email) == clean_identifier,
+            func.lower(User.username) == clean_identifier,
+            func.lower(User.full_name) == clean_identifier,
         )
     )
     result = await db.execute(stmt)
-    user = result.scalar_one_or_none()
+    try:
+        user = result.scalar_one_or_none()
+    except MultipleResultsFound:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Có nhiều tài khoản trùng tên đăng nhập. Vui lòng đăng nhập bằng email.",
+        )
 
     if not user or user.deleted_at is not None:
         attempts, _ = _FAILED_LOGINS.get(clean_identifier, (0, 0.0))
@@ -217,13 +225,12 @@ async def get_current_user(
     if not user.is_active or getattr(user, "status", "active") == "locked":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Tài khoản đã bị khóa, liên hệ quản trị viên")
 
-    # Kiểm tra jti — phát hiện đăng nhập trùng tài khoản (Single Active Session)
+    # Kiểm tra jti — phát hiện đăng nhập trùng tài khoản hoặc phiên đã đăng xuất
     token_jti = payload.get("jti")
     if token_jti:
         await ensure_sessions_table(db)
         stored_jti = await get_active_jti(db, user_uuid)
-        if stored_jti and stored_jti != token_jti:
-            raise ConcurrentLoginException()
+        assert_jti_active(stored_jti, token_jti)
 
     role = canonical_role(user)
 

@@ -14,6 +14,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
 
+REVOKED_SESSION_SENTINEL = "REVOKED"
+_sessions_table_ready = False
+
 
 class ConcurrentLoginException(HTTPException):
     """Ngoại lệ khi phát hiện tài khoản đã đăng nhập ở nơi khác."""
@@ -32,7 +35,10 @@ class ConcurrentLoginException(HTTPException):
 
 
 async def ensure_sessions_table(db: AsyncSession) -> None:
-    """Đảm bảo bảng user_active_sessions đã tồn tại trong PostgreSQL."""
+    """Đảm bảo bảng user_active_sessions đã tồn tại trong PostgreSQL (chạy 1 lần mỗi process)."""
+    global _sessions_table_ready
+    if _sessions_table_ready:
+        return
     create_table_sql = """
     CREATE TABLE IF NOT EXISTS user_active_sessions (
         user_id UUID PRIMARY KEY,
@@ -48,6 +54,7 @@ async def ensure_sessions_table(db: AsyncSession) -> None:
         await db.execute(text(create_table_sql))
         await db.execute(text(create_index_sql))
         await db.commit()
+        _sessions_table_ready = True
     except Exception as e:
         await db.rollback()
         logger.warning(f"[ActiveSessions] ensure_sessions_table error: {e}")
@@ -73,7 +80,7 @@ async def upsert_active_session(
         check_sql = text("SELECT active_session_token_id FROM user_active_sessions WHERE user_id = :uid")
         res = await db.execute(check_sql, {"uid": user_id})
         prev_row = res.fetchone()
-        if prev_row and prev_row[0] and prev_row[0] != jti:
+        if prev_row and prev_row[0] and prev_row[0] != REVOKED_SESSION_SENTINEL and prev_row[0] != jti:
             had_prev = True
     except Exception as e:
         logger.warning(f"[ActiveSessions] check prev session error: {e}")
@@ -111,20 +118,39 @@ async def get_active_jti(db: AsyncSession, user_id: uuid.UUID) -> Optional[str]:
         sql = text("SELECT active_session_token_id FROM user_active_sessions WHERE user_id = :uid")
         res = await db.execute(sql, {"uid": user_id})
         row = res.fetchone()
-        if row and row[0]:
-            return str(row[0])
+        if row and isinstance(row[0], str) and row[0]:
+            return row[0]
     except Exception as e:
         logger.warning(f"[ActiveSessions] get_active_jti error: {e}")
     return None
 
 
 async def clear_active_session(db: AsyncSession, user_id: uuid.UUID) -> None:
-    """Xóa phiên khi người dùng chủ động đăng xuất."""
+    """Đánh dấu phiên đã đăng xuất (REVOKED) để vô hiệu hóa JWT đang lưu."""
     await ensure_sessions_table(db)
     try:
-        sql = text("DELETE FROM user_active_sessions WHERE user_id = :uid")
-        await db.execute(sql, {"uid": user_id})
+        sql = text("""
+            INSERT INTO user_active_sessions (user_id, active_session_token_id, logged_in_at, updated_at)
+            VALUES (:uid, :sentinel, NOW(), NOW())
+            ON CONFLICT (user_id) DO UPDATE SET
+                active_session_token_id = EXCLUDED.active_session_token_id,
+                updated_at = NOW();
+        """)
+        await db.execute(sql, {"uid": user_id, "sentinel": REVOKED_SESSION_SENTINEL})
         await db.commit()
     except Exception as e:
         await db.rollback()
         logger.warning(f"[ActiveSessions] clear_active_session error: {e}")
+
+
+def assert_jti_active(stored_jti: Optional[str], token_jti: Optional[str]) -> None:
+    """Kiểm tra JTI của JWT có khớp phiên đang hoạt động hoặc đã bị đăng xuất."""
+    if not token_jti:
+        return
+    if stored_jti == REVOKED_SESSION_SENTINEL:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Phiên đăng nhập đã kết thúc. Vui lòng đăng nhập lại.",
+        )
+    if stored_jti and stored_jti != token_jti:
+        raise ConcurrentLoginException()

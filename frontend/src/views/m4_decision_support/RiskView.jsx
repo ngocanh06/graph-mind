@@ -45,7 +45,8 @@ function formatDocName(rawName) {
 
 function cleanAlertTitle(title, docId) {
   if (!title) return "";
-  const cleanDoc = formatDocName(docId || title);
+  if (!docId) return title;
+  const cleanDoc = formatDocName(docId);
   if (title.includes("thiếu điều khoản Giới hạn trách nhiệm") || title.includes("Limitation of Liability")) {
     return `Hợp đồng ${cleanDoc} thiếu điều khoản Giới hạn trách nhiệm`;
   }
@@ -256,17 +257,19 @@ export default function RiskView({ onNavigate, lang = "vi", role = "executive", 
         ? sourceAlerts.filter((a) => a.category === "financial_risk")
         : sourceAlerts);
 
-  const countFinancial = rawAlerts.filter((a) => a.category === "financial_risk" || a.category === "order_drop").length;
+  const isCriticalAlert = (a) =>
+    (a.severity || "").toLowerCase() === "critical" || a.variant === "danger" || a.variant === "critical";
+  const countFinancial = rawAlerts.filter((a) => a.category === "financial_risk" || a.category === "order_drop" || a.category === "FINANCIAL_RISK").length;
   const countLegal = rawAlerts.filter((a) => a.category === "legal_risk" || a.category === "legal_anomaly" || a.category === "LEGAL_COMPLIANCE").length;
-  const countHigh = rawAlerts.filter((a) => a.severity === "high" || a.severity === "critical" || a.variant === "danger").length;
+  const countHigh = rawAlerts.filter(isCriticalAlert).length;
 
   const visible = showEmpty
     ? []
     : rawAlerts.filter((a) => {
         if (resolved[a.id]) return false;
-        if (filter === "financial_risk") return a.category === "financial_risk" || a.category === "order_drop";
+        if (filter === "financial_risk") return a.category === "financial_risk" || a.category === "order_drop" || a.category === "FINANCIAL_RISK";
         if (filter === "legal_risk") return a.category === "legal_risk" || a.category === "legal_anomaly" || a.category === "LEGAL_COMPLIANCE";
-        if (filter === "high") return a.severity === "high" || a.severity === "critical" || a.variant === "danger";
+        if (filter === "high") return isCriticalAlert(a);
         return true;
       });
 

@@ -8,6 +8,7 @@ Connects to live PostgreSQL, Neo4j Graph DB, and Qdrant Vector DB with real data
 import os
 import re
 import time
+import asyncio
 import logging
 import hashlib
 from datetime import datetime
@@ -182,6 +183,16 @@ async def lifespan(app: FastAPI):
             print("[WARN] Qdrant connection failed")
     except Exception as e:
         print(f"[WARN] Qdrant startup check: {e}")
+
+    # 3b. Pre-warm SentenceTransformer embedding model in background so first query is fast
+    try:
+        try:
+            from app.db.qdrant.client import get_embed_model
+        except ImportError:
+            from db.qdrant.client import get_embed_model
+        asyncio.create_task(asyncio.to_thread(get_embed_model))
+    except Exception:
+        pass
 
     # 4. Ollama LLM (Qwen2.5-7B)
     try:
@@ -656,8 +667,41 @@ def get_neo4j_status(scope: ScopeContext = Depends(get_user_scope)):
             }
         }
     label_counts = neo4j_client.get_label_counts()
-    if role:
-        label_counts = filter_label_counts_by_scope(label_counts, role)
+    if scope.role:
+        label_counts = filter_label_counts_by_scope(label_counts, scope.role, scope=scope)
+    if not scope.is_unrestricted and "Document" in label_counts:
+        try:
+            from app.modules.m3_hybrid_copilot.query_engine.text_to_cypher import (
+                CYPHER_SERVING_ELIGIBILITY_FILTER,
+                _cypher_scope_filter,
+            )
+            doc_where, _ = _cypher_scope_filter(scope)
+            cnt_res = neo4j_client.run_cypher(f"""
+                MATCH (d:Document)
+                WHERE {CYPHER_SERVING_ELIGIBILITY_FILTER}
+                WITH d,
+                     CASE
+                       WHEN coalesce(d.department, d.dept, '') =~ '(?i).*(pháp chế|legal|hợp đồng).*' THEN 'Pháp chế (Legal)'
+                       WHEN coalesce(d.department, d.dept, '') =~ '(?i).*(kinh doanh|sales).*' THEN 'Kinh doanh (Sales)'
+                       WHEN coalesce(d.department, d.dept, '') =~ '(?i).*(r&d|nghiên cứu|rnd).*' THEN 'Nghiên cứu & Phát triển (R&D)'
+                       WHEN coalesce(d.department, d.dept, '') =~ '(?i).*(kế toán|thu mua|accounting|procurement).*' THEN 'Kế toán & Thu mua'
+                       WHEN coalesce(d.department, d.dept, '') =~ '(?i).*(công nghệ|it|cntt).*' THEN 'Công nghệ thông tin (IT)'
+                       ELSE 'Phòng ban khác'
+                     END AS canon_dept
+                {doc_where}
+                RETURN count(d) AS cnt
+            """)
+            if cnt_res:
+                label_counts["Document"] = int(cnt_res[0]["cnt"])
+        except Exception:
+            pass
+    allowed_domains = ["ALL"]
+    if scope.is_unrestricted or ("SALES" in scope.allowed_resources) or ("RND" in scope.allowed_resources):
+        allowed_domains.append("adventureworks")
+    if scope.is_unrestricted or scope.is_department_allowed("legal"):
+        allowed_domains.append("legal")
+    if scope.is_unrestricted:
+        allowed_domains.append("demo")
     return {
         "success": True,
         "data": {
@@ -666,6 +710,7 @@ def get_neo4j_status(scope: ScopeContext = Depends(get_user_scope)):
             "nodeCount": neo4j_client.get_node_count(),
             "relationshipCount": neo4j_client.get_relationship_count(),
             "labelCounts": label_counts,
+            "allowedDomains": allowed_domains,
         }
     }
 
@@ -684,7 +729,7 @@ def get_knowledge_graph(
     if not connected:
         raise HTTPException(status_code=503, detail="Neo4j database is currently offline or unreachable.")
     
-    nodes = neo4j_client.get_connected_nodes(limit=limit, label=label, domain=domain, rel_type=rel_type)
+    nodes = neo4j_client.get_connected_nodes(limit=limit, label=label, domain=domain, rel_type=rel_type, scope=scope)
     node_ids = [n["_id"] for n in nodes]
     rels = neo4j_client.get_relationships_for_nodes(node_ids=node_ids, limit=rel_limit)
     if rel_type and rel_type != "ALL":
@@ -694,7 +739,7 @@ def get_knowledge_graph(
 
     # Enforce RBAC filtering on nodes, edges, and label taxonomy counts
     nodes, rels = filter_graph_data_by_scope(nodes, rels, scope.role, scope=scope)
-    label_counts = filter_label_counts_by_scope(label_counts, scope.role)
+    label_counts = filter_label_counts_by_scope(label_counts, scope.role, scope=scope)
 
     return {
         "success": True,
@@ -840,10 +885,33 @@ def get_qdrant_collections(scope: ScopeContext = Depends(get_user_scope)):
     connected = qdrant_client.is_connected or qdrant_client.connect()
     if not connected:
         return {"success": False, "data": []}
+    legal_allowed = scope.is_unrestricted or scope.is_department_allowed("legal")
+    sales_erp_allowed = scope.is_unrestricted or ("SALES" in scope.allowed_resources) or ("RND" in scope.allowed_resources)
+    from app.core.rbac import build_acl_filter
+    acl_filter = build_acl_filter(scope) if not scope.is_unrestricted else None
     names = qdrant_client.get_collections()
     detailed = []
     for name in names:
-        info = qdrant_client.get_collection_info(name)
+        if name == "adventureworks_entities" and not sales_erp_allowed:
+            continue
+        info = dict(qdrant_client.get_collection_info(name))
+        if name == "cuad_contracts":
+            info["legal_allowed"] = legal_allowed
+            if acl_filter and getattr(acl_filter, "qdrant_filter", None):
+                try:
+                    import urllib.request, json as _json
+                    from app.db.qdrant.client import validate_and_inject_layer1_guard
+                    eff_filter = validate_and_inject_layer1_guard(acl_filter.qdrant_filter, name)
+                    req = urllib.request.Request(
+                        f"http://{qdrant_client._host}:{qdrant_client._port}/collections/{name}/points/count",
+                        data=_json.dumps({"filter": eff_filter, "exact": True}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                    )
+                    with urllib.request.urlopen(req, timeout=5) as resp:
+                        cnt_data = _json.loads(resp.read().decode("utf-8"))
+                        info["points_count"] = int(cnt_data.get("result", {}).get("count", 0))
+                except Exception:
+                    pass
         detailed.append(info)
     return {"success": True, "data": detailed}
 
@@ -872,11 +940,14 @@ def vector_search_endpoint(
     scope: ScopeContext = Depends(get_user_scope),
 ):
     """Executes real vector similarity search on Qdrant using SentenceTransformer embeddings with RBAC scope."""
+    from app.core.rbac import build_acl_filter
+    acl_filter = build_acl_filter(scope)
     limit = req.top_k or req.limit or 10
     results = qdrant_client.vector_search(
         query=req.query,
         collection_name=req.collection,
-        limit=limit
+        limit=limit,
+        acl_filter=acl_filter,
     )
     if not scope.is_unrestricted:
         filtered = []
@@ -1251,9 +1322,11 @@ def multifacet_search(
     # 1. CONTRACTS (Live Qdrant Vector / Text + Neo4j Graph Documents)
     contracts = []
     seen_contract_names = set()
+    legal_allowed = scope.is_unrestricted or scope.is_department_allowed("legal")
+    sales_erp_allowed = scope.is_unrestricted or ("SALES" in scope.allowed_resources) or ("RND" in scope.allowed_resources)
 
     # If query is provided, query Qdrant collection
-    if lim_contracts > 0 and clean_q and mode in ["hybrid", "semantic"] and (qdrant_client.is_connected or qdrant_client.connect()):
+    if legal_allowed and lim_contracts > 0 and clean_q and mode in ["hybrid", "semantic"] and (qdrant_client.is_connected or qdrant_client.connect()):
         try:
             v_hits = qdrant_client.search_by_text(query=clean_q, limit=lim_contracts)
             for hit in v_hits:
@@ -1285,7 +1358,7 @@ def multifacet_search(
             logger.warning(f"[Search] Qdrant search error: {e}")
 
     # Query Neo4j Document nodes for CUAD contracts
-    if lim_contracts > 0 and len(contracts) < lim_contracts and (neo4j_client.is_connected or neo4j_client.connect()):
+    if legal_allowed and lim_contracts > 0 and len(contracts) < lim_contracts and (neo4j_client.is_connected or neo4j_client.connect()):
         try:
             cypher = """
                 MATCH (d:Document)
@@ -1343,7 +1416,7 @@ def multifacet_search(
     seen_cust_names = set()
     _init_aw_search_cache()
 
-    if lim_customers > 0 and (neo4j_client.is_connected or neo4j_client.connect()):
+    if sales_erp_allowed and lim_customers > 0 and (neo4j_client.is_connected or neo4j_client.connect()):
         try:
             cypher = """
                 MATCH (c:Company)-[:PARTY_TO]->(d:Document)
@@ -1384,7 +1457,7 @@ def multifacet_search(
         except Exception as e:
             logger.warning(f"[Search] Neo4j company lookup error: {e}")
 
-    if lim_customers > 0:
+    if sales_erp_allowed and lim_customers > 0:
         for c in _AW_SEARCH_CACHE["customers"]:
             if len(customers) >= lim_customers:
                 break
@@ -1406,7 +1479,7 @@ def multifacet_search(
     seen_prod_names = set()
     _init_aw_search_cache()
 
-    if lim_products > 0:
+    if sales_erp_allowed and lim_products > 0:
         for p in _AW_SEARCH_CACHE["products"]:
             if len(products) >= lim_products:
                 break
@@ -1428,26 +1501,43 @@ def multifacet_search(
     documents = []
     seen_doc_names = set()
 
+    from app.modules.m3_hybrid_copilot.query_engine.text_to_cypher import (
+        CYPHER_SERVING_ELIGIBILITY_FILTER,
+        _cypher_scope_filter,
+    )
+    doc_scope_where, is_doc_scoped = _cypher_scope_filter(scope)
+
     if lim_documents > 0 and (neo4j_client.is_connected or neo4j_client.connect()):
         try:
             if cat_upper == "DOCUMENT":
-                cypher = """
+                cypher = f"""
                     MATCH (d:Document)
-                    WHERE size(d.name) > 0
+                    WHERE size(d.name) > 0 AND {CYPHER_SERVING_ELIGIBILITY_FILTER}
                 """
             else:
-                cypher = """
+                cypher = f"""
                     MATCH (d:Document)
                     WHERE (d.name ENDS WITH '.csv' OR d.name ENDS WITH '.CSV' OR d.name ENDS WITH '.xlsx' OR d.name ENDS WITH '.docx')
+                      AND {CYPHER_SERVING_ELIGIBILITY_FILTER}
                 """
             params = {"limit": lim_documents}
             if clean_q:
                 cypher += " AND (toLower(d.name) CONTAINS $q OR toLower(d.department) CONTAINS $q)"
                 params["q"] = q_lower
-            cypher += """
+            cypher += f"""
                 OPTIONAL MATCH (d)-[:BELONGS_TO_DEPT]->(dept:Department)
-                RETURN d.id AS id, d.name AS name, d.department AS deptName, d.deptKey AS deptKey,
-                       d.chunksCount AS chunks, d.storagePath AS storagePath
+                WITH d, dept,
+                     CASE
+                       WHEN coalesce(dept.name, d.department, d.dept, '') =~ '(?i).*(pháp chế|legal|hợp đồng).*' THEN 'Pháp chế (Legal)'
+                       WHEN coalesce(dept.name, d.department, d.dept, '') =~ '(?i).*(kinh doanh|sales).*' THEN 'Kinh doanh (Sales)'
+                       WHEN coalesce(dept.name, d.department, d.dept, '') =~ '(?i).*(r&d|nghiên cứu|rnd).*' THEN 'Nghiên cứu & Phát triển (R&D)'
+                       WHEN coalesce(dept.name, d.department, d.dept, '') =~ '(?i).*(kế toán|thu mua|accounting|procurement).*' THEN 'Kế toán & Thu mua'
+                       WHEN coalesce(dept.name, d.department, d.dept, '') =~ '(?i).*(công nghệ|it|cntt).*' THEN 'Công nghệ thông tin (IT)'
+                       ELSE 'Phòng ban khác'
+                     END AS canon_dept
+                {doc_scope_where}
+                RETURN d.id AS id, d.name AS name, coalesce(dept.name, d.department, '') AS deptName, d.deptKey AS deptKey,
+                       canon_dept AS canonDept, d.chunksCount AS chunks, d.storagePath AS storagePath
                 LIMIT $limit
             """
             neo_docs = neo4j_client.run_cypher(cypher, params)
@@ -1455,13 +1545,15 @@ def multifacet_search(
                 fname = doc.get("name")
                 if fname and fname not in seen_doc_names:
                     seen_doc_names.add(fname)
-                    dept_key = (doc.get("deptKey") or "sales").upper()
-                    if dept_key == "LEGAL":
+                    norm_d = normalize_dept(doc.get("deptKey") or doc.get("deptName") or doc.get("canonDept") or "")
+                    if norm_d == "legal":
                         dcode = "LEGAL"
-                    elif dept_key in ("RND", "OPS", "OPERATIONS"):
+                    elif norm_d in ("rnd", "ops", "operations"):
                         dcode = "OPS"
-                    elif dept_key in ("FINANCE", "ACCOUNTING"):
+                    elif norm_d in ("finance", "accounting", "procurement"):
                         dcode = "FINANCE"
+                    elif norm_d == "it":
+                        dcode = "IT"
                     else:
                         dcode = "SALES"
 
@@ -1486,7 +1578,7 @@ def multifacet_search(
             logger.warning(f"[Search] Neo4j documents error: {e}")
 
     # Also include Clauses matching query if searching
-    if lim_documents > 0 and clean_q and len(documents) < lim_documents and (neo4j_client.is_connected or neo4j_client.connect()):
+    if legal_allowed and lim_documents > 0 and clean_q and len(documents) < lim_documents and (neo4j_client.is_connected or neo4j_client.connect()):
         try:
             cl_cypher = """
                 MATCH (d:Document)-[:CONTAINS_CLAUSE]->(cl:Clause)
@@ -1538,18 +1630,51 @@ def multifacet_search(
     # Enforce RBAC & Department Data Scope (BR-02 / US20)
     effective_role = (scope.role or "standard").strip().lower()
 
-    if effective_role in ("standard", "ops") or not scope.is_department_allowed("legal"):
-        documents = filter_search_documents_by_scope(documents, "standard")
+    if not scope.is_unrestricted:
+        if effective_role in ("standard", "ops"):
+            documents = filter_search_documents_by_scope(documents, "standard")
+        documents = [d for d in documents if scope.is_department_allowed(d.get("deptName") or d.get("dept"))]
         contracts = [c for c in contracts if scope.is_department_allowed(c.get("dept", "LEGAL"))]
 
-    # Metrics summary from live databases
+    # Metrics summary from live databases (scoped by RBAC role/department)
     lbl_counts = neo4j_client.get_label_counts() if neo4j_client.is_connected else {}
     node_count = neo4j_client.get_node_count() if neo4j_client.is_connected else 23849
     qdrant_pts = qdrant_client.get_points_count() if qdrant_client.is_connected else 9140
-    total_docs = lbl_counts.get("Document", 581)
-    total_cust = lbl_counts.get("Customer", 19820)
-    total_prod = len(_AW_SEARCH_CACHE.get("products", [])) or 504
-    total_contracts = 510
+    total_cust = lbl_counts.get("Customer", 19820) if sales_erp_allowed else 0
+    total_prod = (len(_AW_SEARCH_CACHE.get("products", [])) or 504) if sales_erp_allowed else 0
+    if is_doc_scoped and neo4j_client.is_connected:
+        try:
+            cnt_res = neo4j_client.run_cypher(f"""
+                MATCH (d:Document)
+                WHERE {CYPHER_SERVING_ELIGIBILITY_FILTER}
+                WITH d,
+                     CASE
+                       WHEN coalesce(d.department, d.dept, '') =~ '(?i).*(pháp chế|legal|hợp đồng).*' THEN 'Pháp chế (Legal)'
+                       WHEN coalesce(d.department, d.dept, '') =~ '(?i).*(kinh doanh|sales).*' THEN 'Kinh doanh (Sales)'
+                       WHEN coalesce(d.department, d.dept, '') =~ '(?i).*(r&d|nghiên cứu|rnd).*' THEN 'Nghiên cứu & Phát triển (R&D)'
+                       WHEN coalesce(d.department, d.dept, '') =~ '(?i).*(kế toán|thu mua|accounting|procurement).*' THEN 'Kế toán & Thu mua'
+                       WHEN coalesce(d.department, d.dept, '') =~ '(?i).*(công nghệ|it|cntt).*' THEN 'Công nghệ thông tin (IT)'
+                       ELSE 'Phòng ban khác'
+                     END AS canon_dept
+                {doc_scope_where}
+                RETURN count(d) AS total_docs
+            """)
+            total_docs = int(cnt_res[0]["total_docs"]) if cnt_res else len(documents)
+        except Exception:
+            total_docs = len(documents)
+    else:
+        total_docs = lbl_counts.get("Document", 581)
+    if not scope.is_unrestricted:
+        scoped_lbls = filter_label_counts_by_scope(lbl_counts, scope.role, scope=scope)
+        if "Document" in scoped_lbls:
+            scoped_lbls["Document"] = total_docs
+        node_count = sum(int(v) for v in scoped_lbls.values())
+        try:
+            q_cols = get_qdrant_collections(scope=scope).get("data") or []
+            qdrant_pts = sum(int(c.get("points_count") or 0) for c in q_cols)
+        except Exception:
+            qdrant_pts = 0
+    total_contracts = 510 if legal_allowed else 0
     total_all = total_contracts + total_cust + total_prod + total_docs
 
     return {
@@ -2426,11 +2551,17 @@ def get_document_detail(
             if clean_lower in it["name"].lower() or it["name"].lower() in clean_lower
         ), None)
 
-    fname = (watcher_doc.get("name") if watcher_doc else None) or (storage_item["name"] if storage_item else doc_id_clean)
+    neo_fallback = _resolve_doc_from_neo4j(doc_id_clean) if (not watcher_doc and not storage_item) else None
+
+    fname = (watcher_doc.get("name") if watcher_doc else None) or (storage_item["name"] if storage_item else None) or (neo_fallback.get("name") if neo_fallback else None) or doc_id_clean
     dept_key = (watcher_doc.get("deptKey") or watcher_doc.get("dept_key") if watcher_doc else None) or \
-               (storage_item["dept_key"] if storage_item else ("legal" if "CUAD" in doc_id_clean.upper() else "sales" if "SALES" in doc_id_clean.upper() else "legal"))
+               (storage_item["dept_key"] if storage_item else None) or \
+               (normalize_dept(neo_fallback.get("dept_key") or neo_fallback.get("dept_name")) if neo_fallback and (neo_fallback.get("dept_key") or neo_fallback.get("dept_name")) else None) or \
+               ("legal" if "CUAD" in doc_id_clean.upper() else "sales" if "SALES" in doc_id_clean.upper() else "legal")
     dept_name = (watcher_doc.get("department") or watcher_doc.get("dept") if watcher_doc else None) or \
-                (storage_item.get("dept_name") if storage_item else ("Pháp chế (Legal)" if dept_key == "legal" else "Kinh doanh (Sales)"))
+                (storage_item.get("dept_name") if storage_item else None) or \
+                (neo_fallback.get("dept_name") if neo_fallback else None) or \
+                ("Pháp chế (Legal)" if dept_key == "legal" else "Kinh doanh (Sales)")
 
     # Enforce Department Scope (BR-02)
     scope.assert_document_access(doc_id_clean, dept_key)
@@ -2773,6 +2904,49 @@ def get_document_detail(
     }
 
 
+def _resolve_doc_from_neo4j(target: str) -> Optional[Dict[str, Any]]:
+    """Resolve real Document metadata (name, deptKey, department) from Neo4j by id or name."""
+    if not target:
+        return None
+    try:
+        if neo4j_client.is_connected or neo4j_client.connect():
+            rows = neo4j_client.run_cypher(
+                "MATCH (d:Document) WHERE d.id = $t OR d.name = $t "
+                "RETURN d.id AS id, d.name AS name, d.deptKey AS dept_key, "
+                "d.department AS dept_name, d.storagePath AS storage_path LIMIT 1",
+                {"t": target},
+            )
+            if rows:
+                return rows[0]
+    except Exception as e:
+        logger.warning(f"[DocResolve] Neo4j lookup error for '{target}': {e}")
+    return None
+
+
+def _resolve_storage_target(
+    target_name: str, doc_id: Optional[str], department: Optional[str], inventory: List[Dict[str, Any]]
+) -> tuple[str, str]:
+    """Resolve (real_fname, real_dept) from Central Storage inventory, falling back to Neo4j Document metadata."""
+    from app.core.central_storage import resolve_canonical_dept
+    matched = next((
+        it for it in inventory
+        if it.get("name") == target_name or
+           it.get("name", "").lower() == target_name.lower() or
+           it.get("id") == target_name or
+           target_name.lower() in it.get("name", "").lower()
+    ), None)
+    if matched:
+        return matched["name"], matched["dept_key"]
+    neo_doc = _resolve_doc_from_neo4j(target_name) or (
+        _resolve_doc_from_neo4j(os.path.basename(doc_id.strip())) if doc_id and doc_id.strip() != target_name else None
+    )
+    if neo_doc:
+        real_fname = os.path.basename(neo_doc["name"]) if neo_doc.get("name") else target_name
+        real_dept = resolve_canonical_dept(neo_doc.get("dept_key") or neo_doc.get("dept_name") or department or "")
+        return real_fname, real_dept
+    return target_name, resolve_canonical_dept(department or "")
+
+
 @app.get("/api/documents/raw")
 @app.get("/api/v1/documents/raw")
 def get_document_raw_file(
@@ -2791,19 +2965,9 @@ def get_document_raw_file(
             raise HTTPException(status_code=400, detail="Thiếu tên tệp hoặc mã tài liệu.")
 
         target_name = os.path.basename(target_name)
-        from app.core.central_storage import read_file_from_storage, resolve_canonical_dept, CANONICAL_DEPARTMENTS
+        from app.core.central_storage import read_file_from_storage, CANONICAL_DEPARTMENTS
         inventory = get_central_storage_inventory()
-
-        matched = next((
-            it for it in inventory
-            if it.get("name") == target_name or
-               it.get("name", "").lower() == target_name.lower() or
-               it.get("id") == target_name or
-               target_name.lower() in it.get("name", "").lower()
-        ), None)
-
-        real_fname = matched["name"] if matched else target_name
-        real_dept = matched["dept_key"] if matched else resolve_canonical_dept(department or "")
+        real_fname, real_dept = _resolve_storage_target(target_name, doc_id, department, inventory)
 
         # Department scope verification (BR-02)
         scope.assert_document_access(real_fname, real_dept)
@@ -2897,19 +3061,9 @@ def download_document_file(
         # Path traversal prevention
         target_name = os.path.basename(target_name)
 
-        from app.core.central_storage import read_file_from_storage, resolve_canonical_dept, CANONICAL_DEPARTMENTS
+        from app.core.central_storage import read_file_from_storage, CANONICAL_DEPARTMENTS
         inventory = get_central_storage_inventory()
-
-        matched = next((
-            it for it in inventory
-            if it.get("name") == target_name or
-               it.get("name", "").lower() == target_name.lower() or
-               it.get("id") == target_name or
-               target_name.lower() in it.get("name", "").lower()
-        ), None)
-
-        real_fname = matched["name"] if matched else target_name
-        real_dept = matched["dept_key"] if matched else resolve_canonical_dept(department or "")
+        real_fname, real_dept = _resolve_storage_target(target_name, doc_id, department, inventory)
 
         # 1. Try specified or matched department
         content_bytes = read_file_from_storage(real_fname, real_dept)

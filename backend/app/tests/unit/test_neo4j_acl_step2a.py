@@ -27,6 +27,7 @@ LEGAL_NODE = {
     "name": "AimmuneTherapeuticsInc_20200205_8-K_EX-10.3_Development Agreement.pdf",
     "department": "Pháp chế (Legal)",
     "deptKey": "legal",
+    "classification": "CONFIDENTIAL",
     "storagePath": "/data/legal/AimmuneTherapeuticsInc_Development Agreement.pdf",
 }
 
@@ -37,6 +38,7 @@ SALES_NODE = {
     "name": "Sales_Q3_Commercial_Agreement.pdf",
     "department": "Kinh doanh",
     "deptKey": "sales",
+    "classification": "INTERNAL",
     "storagePath": "/data/sales/Sales_Q3_Commercial_Agreement.pdf",
 }
 

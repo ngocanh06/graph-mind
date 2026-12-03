@@ -5,6 +5,7 @@ Uses local SentenceTransformer embedding model with graceful fallback.
 """
 
 import os
+import threading
 from typing import Any, Dict, List, Optional
 
 try:
@@ -110,10 +111,19 @@ class QdrantClientWrapper:
         self._collection = None
         self._host = "localhost"
         self._port = 6333
+        self._lock = threading.Lock()
 
-    def connect(self) -> bool:
+    def connect(self, force: bool = False) -> bool:
         if not QDRANT_AVAILABLE:
             return False
+        if not force and self._connected and self._client is not None:
+            return True
+        with self._lock:
+            if not force and self._connected and self._client is not None:
+                return True
+            return self._connect_locked()
+
+    def _connect_locked(self) -> bool:
         host = (settings.QDRANT_HOST if settings else None) or os.getenv("QDRANT_HOST", "localhost")
         port = int((settings.QDRANT_PORT if settings else None) or os.getenv("QDRANT_PORT", "6333"))
         self._host = host

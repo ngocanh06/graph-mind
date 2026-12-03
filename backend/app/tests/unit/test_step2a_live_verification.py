@@ -58,6 +58,7 @@ def test_fail_closed_node_with_only_storage_path():
             "_id": "node_full_metadata",
             "_labels": ["Document"],
             "department": "Kinh doanh",
+            "classification": "INTERNAL",
             "storagePath": "/data/sales/sample_doc.pdf",
         }
     ]
@@ -76,6 +77,7 @@ def test_neo4j_search_role_isolation():
             "name": "Development Agreement.pdf",
             "department": "Pháp chế (Legal)",
             "domain": "legal",
+            "classification": "CONFIDENTIAL",
             "storagePath": "/data/legal/Development Agreement.pdf",
         }
     ]
@@ -118,6 +120,7 @@ def test_neo4j_expand_clause_isolation():
                 "name": "Development Agreement.pdf",
                 "department": "Pháp chế (Legal)",
                 "domain": "legal",
+                "classification": "CONFIDENTIAL",
             },
             {
                 "_id": "clause_1",
@@ -125,6 +128,7 @@ def test_neo4j_expand_clause_isolation():
                 "name": "Điều khoản Bảo mật",
                 "department": "Pháp chế (Legal)",
                 "domain": "legal",
+                "classification": "CONFIDENTIAL",
             }
         ],
         "relationships": [
@@ -172,6 +176,7 @@ def test_knowledge_explorer_isolation():
             "score": 0.95,
             "contract_name": "Development Agreement.pdf",
             "department": "legal",
+            "classification": "CONFIDENTIAL",
             "text": "Indemnification clause content"
         }
     ]

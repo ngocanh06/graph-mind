@@ -2,14 +2,22 @@ import sys
 import os
 import json
 import urllib.request
-sys.path.insert(0, r"D:\graph-mind")
-sys.path.insert(0, r"D:\graph-mind\backend")
+from pathlib import Path
+from dotenv import load_dotenv
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(REPO_ROOT / ".env")
+sys.path.insert(0, str(REPO_ROOT))
+sys.path.insert(0, str(REPO_ROOT / "backend"))
 
 from neo4j import GraphDatabase
 
 print("=== STARTING CLASSIFICATION MIGRATION (ITEM 4) ===")
 
-driver = GraphDatabase.driver("bolt://localhost:7687", auth=("neo4j", "graphmind_secret"))
+driver = GraphDatabase.driver(
+    os.getenv("NEO4J_URI", "bolt://localhost:7687"),
+    auth=(os.getenv("NEO4J_USER", "neo4j"), os.getenv("NEO4J_PASSWORD", "password123")),
+)
 
 with driver.session() as s:
     # 1. Identify sensitive clauses and documents

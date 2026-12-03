@@ -1069,14 +1069,14 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
           </div>
 
           {/* Filter 3: Sắp xếp & Lọc tài liệu mới */}
-          <div className="md:col-span-2">
+          <div className="md:col-span-2 min-w-0">
             <select
               value={filterNewest}
               onChange={(e) => {
                 setFilterNewest(e.target.value);
                 setCurrentPage(1);
               }}
-              className="w-full py-2 px-3 bg-surface-container-low rounded-xl text-xs md:text-sm text-on-surface border-0 ring-1 ring-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-primary font-medium"
+              className="w-full min-w-0 truncate py-2 px-3 bg-surface-container-low rounded-xl text-xs md:text-sm text-on-surface border-0 ring-1 ring-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-primary font-medium"
             >
               <option value="ALL">{isVi ? "Mới nhất trước (Mặc định)" : "Newest First (Default)"}</option>
               <option value="NEW_ONLY">{isVi ? "⚡ Chỉ tài liệu mới thêm" : "⚡ Only Recently Added"}</option>
@@ -1086,7 +1086,7 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
           </div>
 
           {/* View Mode Toggle & Reset */}
-          <div className="md:col-span-2 flex items-center justify-end gap-2">
+          <div className="md:col-span-2 flex items-center justify-end gap-2 shrink-0">
             <div className="bg-surface-container-low p-1 rounded-xl flex items-center border border-outline-variant/30">
               <button
                 onClick={() => setViewMode("grid")}

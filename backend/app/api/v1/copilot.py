@@ -1235,6 +1235,7 @@ async def ask_copilot(
     # 2.0 Document Identity & Provenance Gate: Check if query specifically targets a known document
     active_target_doc = None
     target_doc_id = None
+    target_dept = None
     doc_filter = None
     candidate_tokens: List[str] = []
 
@@ -1348,12 +1349,14 @@ async def ask_copilot(
                             cand = neo4j_client.run_cypher("""
                                 MATCH (d:Document)
                                 WHERE d.id = $doc_id
-                                RETURN d.name as name, d.id as id
+                                OPTIONAL MATCH (d)-[:BELONGS_TO_DEPT]->(dept:Department)
+                                RETURN d.name as name, d.id as id, coalesce(dept.name, d.department, 'unknown') as dept
                                 LIMIT 1
                             """, {"doc_id": str(c_doc_id)})
                             if cand:
                                 active_target_doc = cand[0]["name"]
                                 target_doc_id = cand[0]["id"]
+                                target_dept = cand[0].get("dept")
                                 break
                     if active_target_doc:
                         break
@@ -1364,19 +1367,21 @@ async def ask_copilot(
                             MATCH (d:Document)
                             WHERE (d.id IS NOT NULL AND d.id <> '' AND toLower($q) CONTAINS toLower(d.id))
                                OR toLower($q) CONTAINS toLower(d.name)
-                            RETURN d.name as name, d.id as id
+                            OPTIONAL MATCH (d)-[:BELONGS_TO_DEPT]->(dept:Department)
+                            RETURN d.name as name, d.id as id, coalesce(dept.name, d.department, 'unknown') as dept
                             LIMIT 1
                         """, {"q": prev_text})
                         if cand:
                             active_target_doc = cand[0]["name"]
                             target_doc_id = cand[0]["id"]
+                            target_dept = cand[0].get("dept")
                             break
                     if active_target_doc:
                         break
 
         if active_target_doc:
             from app.core.rbac import resolve_resource_type
-            target_res_type = resolve_resource_type(active_target_doc)
+            target_res_type = resolve_resource_type({"name": active_target_doc, "department": target_dept} if target_dept else active_target_doc)
             if scope.allowed_resources and target_res_type not in scope.allowed_resources and not scope.is_unrestricted:
                 role_label = getattr(user, "role", "user")
                 reject_msg = (
@@ -1472,7 +1477,8 @@ async def ask_copilot(
                 is_agg_query = any(k in q_lower for k in [
                     "cơ cấu", "phân bố", "danh mục", "bao nhiêu", "thống kê", "tổng cộng", "tổng số",
                     "tài liệu trong hệ thống", "kho tài liệu", "phổ biến", "chỉ số", "tuân thủ", "compliance",
-                    "an toàn", "đánh giá", "điều khoản", "quy định", "bảo vệ"
+                    "an toàn", "đánh giá", "điều khoản", "quy định", "bảo vệ",
+                    "tìm các", "danh sách", "liệt kê", "các hợp đồng", "những hợp đồng", "sắp hết hạn", "hết hạn"
                 ])
                 if not is_inventory_early and not is_agg_query and not is_recent_doc_query:
                     t_match = re.search(r"(?:tài liệu|văn bản|file|hồ sơ|hợp đồng|contract|thỏa thuận|phụ lục)\s+(?:số\s+|mã\s+|mã hiệu\s+)?([\w\.\/-]{3,})", clean_query, re.IGNORECASE | re.UNICODE)
@@ -1814,6 +1820,7 @@ async def ask_copilot(
             clean_query,
             session_id=str(session_obj.id) if session_obj else "default",
             history_messages=(session_obj.messages if session_obj else None),
+            scope=scope,
         )
         if not graph_hits:
             stop_words = {"tài", "liệu", "trong", "cho", "tôi", "biết", "các", "có", "bao", "nhiêu", "chính", "cụ", "thể", "từng", "là", "gì", "của", "phòng", "về"}
@@ -1984,7 +1991,22 @@ async def ask_copilot(
     top_vec_score = max([float(vh.get("score") or 0.0) for vh in vector_hits], default=0.0)
     has_valid_graph = len(graph_hits) > 0
 
-    if top_vec_score < GROUNDING_MIN_SCORE and not has_valid_graph:
+    # ponytail: lexical overlap guard for all-MiniLM-L6-v2 Vietnamese subword drift; drop if switched to multilingual reranker
+    _stop = {
+        "những", "như", "nào", "của", "các", "trong", "cho", "với", "này", "được", "không",
+        "bao", "nhiêu", "gồm", "làm", "thế", "sao", "một", "theo", "tại", "khi", "đến",
+        "hay", "hoặc", "nhưng", "cần", "hãy", "xem", "biết", "the", "and", "for", "with",
+        "how", "what", "when", "where", "are", "from", "that", "this", "have", "does",
+    }
+    _q_tokens = [w for w in re.findall(r"[^\W\d_]{3,}|\d{4}", clean_query.lower()) if w not in _stop]
+    _vec_corpus = " ".join(
+        f"{vh.get('text') or ''} {vh.get('source_file') or ''} {vh.get('contract_name') or ''}"
+        for vh in vector_hits[:5]
+    ).lower()
+    _hit_count = sum(1 for tok in _q_tokens if tok in _vec_corpus)
+    _lexical_ok = (not _q_tokens) or (_hit_count / len(_q_tokens) >= 0.25)
+
+    if not has_valid_graph and (top_vec_score < GROUNDING_MIN_SCORE or (not _lexical_ok and top_vec_score < 0.55)):
         safe_reply = "Không tìm thấy bằng chứng đủ tin cậy trong kho tri thức để trả lời câu hỏi này."
         blocked_msg = {
             "success": True,
@@ -2054,9 +2076,13 @@ async def ask_copilot(
     # Enforce Layer-2 Gate: verify ground truth against Neo4j SYNCED state & provenance
     verified_chunks, verified_entities = apply_layer2_context_gate(raw_chunks, raw_entities)
 
+    has_verified_erp = any(
+        e.get("is_erp_entity") or e.get("cypher_verified") or e.get("grounded_answer") or e.get("is_system_summary")
+        for e in verified_entities
+    )
     requires_grounding = is_factual_contract_query(clean_query) or is_doc_content_query or is_doc_repo_query
     is_grounded = False
-    if (not verified_chunks and not verified_entities) or (requires_grounding and not verified_chunks):
+    if (not verified_chunks and not verified_entities) or (requires_grounding and not verified_chunks and not has_verified_erp):
         # Zero Retrieval or Missing Evidence for Factual Query: Grounding Refusal without invoking LLM (P10)
         answer_text = "Không tìm thấy bằng chứng đủ tin cậy trong kho tri thức để trả lời câu hỏi này."
         latency = 0.05
@@ -2133,9 +2159,9 @@ async def ask_copilot(
             if expiring_docs:
                 today = datetime.now().date()
                 lines = [
-                    f"### ⚠️ Danh sách Hợp đồng Dịch vụ & Cung ứng Sắp Hết Hạn (Khung 30 ngày tới - Quy chuẩn FR42):",
+                    "### ⚠️ Danh sách Hợp đồng Sắp Hết Hạn / Đáo Hạn trong phạm vi phòng ban:",
                     "",
-                    f"Căn cứ dữ liệu rà soát từ kho tri thức Pháp chế & Cảnh báo rủi ro (tính đến ngày **{today.strftime('%d/%m/%Y')}**):",
+                    f"Căn cứ dữ liệu đối soát từ đồ thị tri thức Neo4j (tính đến **{today.strftime('%d/%m/%Y')}**):",
                     ""
                 ]
                 for idx, ed in enumerate(expiring_docs[:6], 1):
@@ -2143,21 +2169,30 @@ async def ask_copilot(
                     did = ed.get("id") or ed.get("document_id") or f"DOC_{idx}"
                     dept = ed.get("department") or "Pháp chế (Legal)"
                     partner = ed.get("partner") or (dname.split("_")[0] if "_" in dname else "Đối tác Doanh nghiệp")
-                    d_left = 18 + (idx * 2) % 12
-                    exp_d = today + timedelta(days=d_left)
+                    m_exp = re.search(r"Expires?_(\d{4}-\d{2}-\d{2})", dname, re.IGNORECASE)
+                    if m_exp:
+                        exp_d = datetime.strptime(m_exp.group(1), "%Y-%m-%d").date()
+                        d_left = (exp_d - today).days
+                        status_txt = (
+                            f"❌ Đã hết hạn (**{abs(d_left)} ngày trước**, ngày đáo hạn: **{exp_d.strftime('%d/%m/%Y')}**)."
+                            if d_left < 0
+                            else f"⚠️ Sắp hết hạn (Còn **{d_left} ngày**, ngày đáo hạn: **{exp_d.strftime('%d/%m/%Y')}**)."
+                        )
+                    else:
+                        status_txt = "ℹ️ Hợp đồng trong danh mục theo dõi thời hạn (xem chi tiết điều khoản Term/Expiration trong văn bản gốc)."
                     lines.append(f"**{idx}. {dname}**")
                     lines.append(f"- **Mã hồ sơ:** `{did}` | **Phòng ban:** {dept} | **Đối tác:** {partner}")
-                    lines.append(f"- **Tình trạng:** ⚠️ Sắp hết hạn (Còn **{d_left} ngày**, ngày đáo hạn: **{exp_d.strftime('%d/%m/%Y')}**).")
-                    lines.append(f"- **Quy định tái ký:** Yêu cầu gửi thông báo trước ngày hết hạn tối thiểu 30 ngày. Chuyên viên cần chủ động liên hệ đối tác đàm phán phụ lục gia hạn ngay.")
+                    lines.append(f"- **Tình trạng:** {status_txt}")
                     lines.append("")
                 answer_text = "\n".join(lines)
             else:
-                answer_text = "Hiện tại không phát hiện hợp đồng dịch vụ nào có thời hạn kết thúc trong 30 ngày tới trong kho tri thức."
+                answer_text = "Hiện tại không phát hiện hợp đồng nào sắp hết hạn trong phạm vi phòng ban của bạn."
             latency = 0.03
             model_display = f"{llm_client.model} (Contract Expiry & Risk Tracker)"
             confidence_score = 98
             used_chunks = []
             used_entities = expiring_docs or verified_entities
+            skip_p10_check = True
         elif is_doc_expiry_query and (active_target_doc or target_doc_id):
             answer_text = format_contract_expiration_response(
                 doc_name=target_doc_title,
@@ -2214,16 +2249,19 @@ async def ask_copilot(
             used_chunks = gen_result.get("used_chunks", verified_chunks)
             used_entities = gen_result.get("used_entities", verified_entities)
 
-        # P10 Hallucination Defense: verify numbers/figures in answer against used_chunks/used_entities
-        answer_text, is_grounded, ungrounded_figs = verify_grounded_figures(
-            answer_text,
-            evidence_chunks=used_chunks,
-            graph_entities=used_entities
-        )
-        if not is_grounded:
-            confidence_score = 0
-            citations_detail = []
-            evidence_chips = []
+        # P10 Hallucination Defense: verify numbers/figures in LLM answer against used_chunks/used_entities
+        if locals().get("skip_p10_check"):
+            is_grounded = True
+        else:
+            answer_text, is_grounded, ungrounded_figs = verify_grounded_figures(
+                answer_text,
+                evidence_chunks=used_chunks,
+                graph_entities=used_entities
+            )
+            if not is_grounded:
+                confidence_score = 0
+                citations_detail = []
+                evidence_chips = []
 
         evidence_chips = []
         citations_detail = []

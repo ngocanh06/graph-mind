@@ -219,7 +219,19 @@ export default function SearchView({ onNavigate, onSelectEntity, t, lang, role =
     }, 650);
   };
 
-  const SAMPLE_QUERIES = [
+  const SAMPLE_QUERIES = isSalesRole ? [
+    { label: isVi ? "Khách hàng Roger Harui" : "Roger Harui (VIP)", text: "Roger Harui" },
+    { label: isVi ? "Sản phẩm xe đạp thể thao" : "Road Bikes", text: "Road Bikes" },
+    { label: isVi ? "Xe đạp địa hình Mountain" : "Mountain Bikes", text: "Mountain Bikes" },
+    { label: isVi ? "Phụ kiện mũ bảo hiểm" : "Sport Helmets", text: "Helmet" },
+    { label: isVi ? "Tài liệu phòng Kinh doanh" : "Sales Documents", text: "Sales" }
+  ] : isManagerRole ? [
+    { label: isVi ? "Khách hàng Roger Harui" : "Roger Harui (VIP)", text: "Roger Harui" },
+    { label: isVi ? "Sản phẩm xe đạp thể thao" : "Road Bikes", text: "Road Bikes" },
+    { label: isVi ? "Đại lý & Cửa hàng Sales" : "Sales Stores", text: "Store" },
+    { label: isVi ? "Tài liệu phòng Kinh doanh" : "Sales Documents", text: "Sales" },
+    { label: isVi ? "Hợp đồng Co-Branding" : "Co-Branding Agreement", text: "Co-Branding" }
+  ] : [
     { label: isVi ? "Hợp đồng dịch vụ bảo trì" : "Service Agreement", text: "Service Agreement" },
     { label: isVi ? "Khách hàng Roger Harui" : "Roger Harui (VIP)", text: "Roger Harui" },
     { label: isVi ? "Sản phẩm xe đạp thể thao" : "Road Bikes", text: "Road Bikes" },
@@ -252,11 +264,11 @@ export default function SearchView({ onNavigate, onSelectEntity, t, lang, role =
 
   const hasFilter = (query && query.trim() !== "") || filterDept !== "ALL" || filterStatus !== "ALL" || filterValue !== "ALL";
 
-  const totalDbContracts = dbMetrics?.total_contracts || 510;
-  const totalDbCustomers = dbMetrics?.total_customers || 19820;
-  const totalDbProducts = dbMetrics?.total_products || 504;
-  const totalDbDocuments = dbMetrics?.total_documents || 581;
-  const totalDbAll = dbMetrics?.total_all || (totalDbContracts + totalDbCustomers + totalDbProducts + totalDbDocuments);
+  const totalDbContracts = dbMetrics?.total_contracts ?? 0;
+  const totalDbCustomers = dbMetrics?.total_customers ?? 0;
+  const totalDbProducts = dbMetrics?.total_products ?? 0;
+  const totalDbDocuments = dbMetrics?.total_documents ?? 0;
+  const totalDbAll = dbMetrics?.total_all ?? (totalDbContracts + totalDbCustomers + totalDbProducts + totalDbDocuments);
 
   const displayCountContracts = hasFilter ? filteredContracts.length : totalDbContracts;
   const displayCountCustomers = hasFilter ? (activeCategory === "CUSTOMER" ? filteredCustomers.length : totalDbCustomers) : totalDbCustomers;
@@ -310,8 +322,8 @@ export default function SearchView({ onNavigate, onSelectEntity, t, lang, role =
         {[
           { id: "search", label: isVi ? "Tra Cứu Tri Thức" : "Knowledge Search", icon: "fa-magnifying-glass" },
           { id: "explorer", label: isVi ? "Hợp Nhất GraphRAG" : "GraphRAG Explorer", icon: "fa-diagram-project" },
-          { id: "neo4j", label: isVi ? `Đồ thị Neo4j (${(dbMetrics?.total_nodes || 56310).toLocaleString()})` : `Neo4j Graph (${(dbMetrics?.total_nodes || 56310).toLocaleString()})`, icon: "fa-circle-nodes" },
-          { id: "qdrant", label: isVi ? `Vector Qdrant (${(dbMetrics?.total_vectors || 9148).toLocaleString()})` : `Qdrant Vector (${(dbMetrics?.total_vectors || 9148).toLocaleString()})`, icon: "fa-database" },
+          { id: "neo4j", label: isVi ? `Đồ thị Neo4j (${(dbMetrics?.total_nodes ?? 0).toLocaleString()})` : `Neo4j Graph (${(dbMetrics?.total_nodes ?? 0).toLocaleString()})`, icon: "fa-circle-nodes" },
+          { id: "qdrant", label: isVi ? `Vector Qdrant (${(dbMetrics?.total_vectors ?? 0).toLocaleString()})` : `Qdrant Vector (${(dbMetrics?.total_vectors ?? 0).toLocaleString()})`, icon: "fa-database" },
           { id: "tasks", label: isVi ? "Giám Sát Vụ Việc" : "Case Queue", icon: "fa-list-check", badge: pendingCount }
         ].map((tab) => {
           const isActive = activeTab === tab.id;
@@ -382,7 +394,7 @@ export default function SearchView({ onNavigate, onSelectEntity, t, lang, role =
       {/* 2. NỘI DUNG CHÍNH: CÁC TAB TÁC NGHIỆP, EXPLORER, GRAPH, VECTOR */}
       {/* ============================================================ */}
       {activeTab === "explorer" ? (
-        <KnowledgeExplorerView lang={lang} embedded={true} currentUser={currentUser} />
+        <KnowledgeExplorerView lang={lang} embedded={true} currentUser={currentUser} role={role} />
       ) : activeTab === "neo4j" ? (
         <div style={{ background: "var(--surface, #fff)", padding: "20px", borderRadius: "var(--r-xl, 14px)", border: "1px solid var(--border)", boxShadow: "var(--shadow-sm)", minHeight: 650 }}>
           <GraphPanel lang={lang} onSelectNode={onSelectEntity} />
@@ -401,7 +413,7 @@ export default function SearchView({ onNavigate, onSelectEntity, t, lang, role =
           boxSizing: "border-box",
           overflow: "hidden"
         }}>
-          <VectorSearchPanel lang={lang} onExploreRelated={() => setActiveTab("explorer")} />
+          <VectorSearchPanel lang={lang} role={role} onExploreRelated={() => setActiveTab("explorer")} />
         </div>
       ) : activeTab === "tasks" ? (
         <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
@@ -898,8 +910,8 @@ export default function SearchView({ onNavigate, onSelectEntity, t, lang, role =
                   </h2>
                   <p style={{ fontSize: "12px", color: "var(--text-3)", margin: "2px 0 0 0" }}>
                     {isVi
-                      ? "Hợp nhất từ 509 Hợp đồng · 19,820 Khách hàng · 504 Sản phẩm · 581 Quy trình SOP"
-                      : "Unified retrieval across 509 Contracts, 19,820 Customers, 504 Products & 581 SOP Documents"}
+                      ? `Hợp nhất từ ${totalDbContracts.toLocaleString()} Hợp đồng · ${totalDbCustomers.toLocaleString()} Khách hàng · ${totalDbProducts.toLocaleString()} Sản phẩm · ${totalDbDocuments.toLocaleString()} Tài liệu SOP`
+                      : `Unified retrieval across ${totalDbContracts.toLocaleString()} Contracts, ${totalDbCustomers.toLocaleString()} Customers, ${totalDbProducts.toLocaleString()} Products & ${totalDbDocuments.toLocaleString()} SOP Documents`}
                   </p>
                 </div>
               </div>
@@ -1526,9 +1538,9 @@ export default function SearchView({ onNavigate, onSelectEntity, t, lang, role =
                       </div>
 
                       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: "14px" }}>
-                        {(activeCategory === "ALL" ? filteredContracts.slice(0, 12) : filteredContracts.slice(0, visibleLimits.CONTRACT || 24)).map((c) => (
+                        {(activeCategory === "ALL" ? filteredContracts.slice(0, 12) : filteredContracts.slice(0, visibleLimits.CONTRACT || 24)).map((c, cIdx) => (
                           <div
-                            key={c.id}
+                            key={`${c.id || "c"}-${cIdx}`}
                             style={{
                               background: "var(--surface)",
                               border: "1px solid var(--border)",

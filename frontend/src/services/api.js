@@ -285,7 +285,7 @@ export async function fetchNeo4jStatus(role = null) {
   try {
     let url = `${API_BASE}/neo4j/status`;
     if (role) url += `?role=${encodeURIComponent(role)}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { headers: getAuthHeaders() });
     if (res.ok) return await res.json();
   } catch (e) {
     console.warn("[Neo4j] status error:", e);
@@ -300,7 +300,7 @@ export async function fetchNeo4jGraph(limit = 100, relLimit = 200, label = null,
     if (domain && domain !== "ALL") url += `&domain=${encodeURIComponent(domain)}`;
     if (relType && relType !== "ALL") url += `&rel_type=${encodeURIComponent(relType)}`;
     if (role) url += `&role=${encodeURIComponent(role)}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { headers: getAuthHeaders() });
     if (res.ok) return await res.json();
   } catch (e) {
     console.warn("[Neo4j] fetchNeo4jGraph error:", e);
@@ -312,7 +312,7 @@ export async function expandNeo4jNode(nodeId, limit = 25, role = null) {
   try {
     let url = `${API_BASE}/neo4j/expand/${encodeURIComponent(nodeId)}?limit=${limit}`;
     if (role) url += `&role=${encodeURIComponent(role)}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { headers: getAuthHeaders() });
     if (res.ok) return await res.json();
   } catch (e) {
     console.warn("[Neo4j] expandNeo4jNode error:", e);
@@ -324,7 +324,7 @@ export async function fetchNeo4jNode(nodeId, role = null) {
   try {
     let url = `${API_BASE}/neo4j/node/${encodeURIComponent(nodeId)}`;
     if (role) url += `?role=${encodeURIComponent(role)}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { headers: getAuthHeaders() });
     if (res.ok) return await res.json();
   } catch (e) {
     console.warn("[Neo4j] fetchNeo4jNode error:", e);
@@ -336,7 +336,7 @@ export async function searchNeo4jNodes(query, limit = 25, role = null) {
   try {
     let url = `${API_BASE}/neo4j/search?q=${encodeURIComponent(query)}&limit=${limit}`;
     if (role) url += `&role=${encodeURIComponent(role)}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { headers: getAuthHeaders() });
     if (res.ok) return await res.json();
   } catch (e) {
     console.warn("[Neo4j] searchNeo4jNodes error:", e);
@@ -348,7 +348,7 @@ export async function runCypherQuery(cypher, params = {}) {
   try {
     const res = await fetch(`${API_BASE}/neo4j/cypher`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getAuthHeaders(),
       body: JSON.stringify({ cypher, params })
     });
     if (res.ok) {
@@ -367,7 +367,7 @@ export async function runCypherQuery(cypher, params = {}) {
 
 export async function fetchQdrantStatus() {
   try {
-    const res = await fetch(`${API_BASE}/qdrant/status`);
+    const res = await fetch(`${API_BASE}/qdrant/status`, { headers: getAuthHeaders() });
     if (res.ok) return await res.json();
   } catch (e) {
     console.warn("[Qdrant] fetchQdrantStatus error:", e);
@@ -377,7 +377,7 @@ export async function fetchQdrantStatus() {
 
 export async function fetchQdrantCollections() {
   try {
-    const res = await fetch(`${API_BASE}/qdrant/collections`);
+    const res = await fetch(`${API_BASE}/qdrant/collections`, { headers: getAuthHeaders() });
     if (res.ok) return await res.json();
   } catch (e) {
     console.warn("[Qdrant] fetchQdrantCollections error:", e);
@@ -389,7 +389,7 @@ export async function fetchQdrantPoints(collection, limit = 20, offset = 0) {
   try {
     let url = `${API_BASE}/qdrant/points?limit=${limit}&offset=${offset}`;
     if (collection) url += `&collection=${encodeURIComponent(collection)}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { headers: getAuthHeaders() });
     if (res.ok) return await res.json();
   } catch (e) {
     console.warn("[Qdrant] fetchQdrantPoints error:", e);
@@ -401,7 +401,7 @@ export async function searchQdrant(query, collection = null, top_k = 10) {
   try {
     const res = await fetch(`${API_BASE}/vector-search`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getAuthHeaders(),
       body: JSON.stringify({ query, collection, top_k, limit: top_k })
     });
     if (res.ok) return await res.json();
@@ -696,7 +696,7 @@ export async function fetchMultiFacetSearch(query = "", mode = "hybrid", dept = 
 export async function fetchAssignedContracts(role = "standard", dept = "Kinh doanh", limit = 8) {
   try {
     const sp = new URLSearchParams({ role, dept, limit: String(limit) });
-    const res = await fetch(`${API_BASE}/contracts/assigned?${sp.toString()}`);
+    const res = await fetch(`${API_BASE}/contracts/assigned?${sp.toString()}`, { headers: getAuthHeaders() });
     if (res.ok) return await res.json();
   } catch (e) {
     console.warn("[Contracts] fetchAssignedContracts error:", e);
@@ -729,7 +729,7 @@ export async function fetchRiskAlerts(roleOrUser = "standard", dept = "Kinh doan
 
 export async function fetchWatcherSyncStatus() {
   try {
-    const res = await fetch(`${API_ORIGIN}/api/v1/sync/file-watcher/status`);
+    const res = await fetch(`${API_ORIGIN}/api/v1/sync/file-watcher/status`, { headers: getAuthHeaders() });
     if (res.ok) return await res.json();
   } catch (e) {
     console.warn("[Watcher] fetchWatcherSyncStatus error:", e);
@@ -739,27 +739,10 @@ export async function fetchWatcherSyncStatus() {
 
 export async function triggerMockWatcherDrop(fileName = "HD_CungCap_ThietBi_2026.pdf", department = "Kinh doanh") {
   try {
-    const formData = new FormData();
-    const blob = new Blob([
-      `CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM\nĐộc lập - Tự do - Hạnh phúc\n\nHỢP ĐỒNG KINH TẾ #${Date.now().toString().slice(-4)}\n` +
-      `Bên A: Công ty Cổ phần Công nghệ GraphMind\n` +
-      `Bên B: Tập đoàn Viễn thông Alpha (CUST-29818)\n` +
-      `Giá trị hợp đồng: 1,280,000,000 VND\n` +
-      `Điều khoản 1: Bảo mật thông tin tuyệt đối (Confidentiality).\n` +
-      `Điều khoản 2: Phương thức thanh toán 3 đợt theo khối lượng nghiệm thu.\n` +
-      `Điều khoản 3: Bồi thường thiệt hại và phạt vi phạm 8% giá trị vi phạm.`
-    ], { type: "text/plain" });
-
-    formData.append("file", blob, fileName);
-    formData.append("department", department);
-    formData.append("file_name", fileName);
-
-    const res = await fetch(`${API_ORIGIN}/api/v1/sync/file-watcher`, {
+    const res = await fetch(`${API_ORIGIN}/api/v1/sync/file-watcher/test-event`, {
       method: "POST",
-      headers: {
-        "Authorization": "Bearer dev-agent-key"
-      },
-      body: formData
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ fileName, department })
     });
     if (res.ok) return await res.json();
   } catch (e) {
@@ -1012,7 +995,7 @@ export async function deleteSop(sopId, currentUser = null) {
 
 export async function fetchGoogleConnectorStatus() {
   try {
-    const res = await fetch(`${API_ORIGIN}/api/v1/connectors/google/status`);
+    const res = await fetch(`${API_ORIGIN}/api/v1/connectors/google/status`, { headers: getAuthHeaders() });
     if (res.ok) return await res.json();
   } catch (e) {
     console.warn("[GoogleConnector] fetchGoogleConnectorStatus error:", e);
@@ -1022,7 +1005,7 @@ export async function fetchGoogleConnectorStatus() {
 
 export async function fetchGoogleAuthUrl() {
   try {
-    const res = await fetch(`${API_ORIGIN}/api/v1/connectors/google/auth-url`);
+    const res = await fetch(`${API_ORIGIN}/api/v1/connectors/google/auth-url`, { headers: getAuthHeaders() });
     if (res.ok) return await res.json();
   } catch (e) {
     console.warn("[GoogleConnector] fetchGoogleAuthUrl error:", e);

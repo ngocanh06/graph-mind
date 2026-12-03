@@ -64,9 +64,11 @@ services:
       - QDRANT_COLLECTION_NAME=cuad_contracts
       - POSTGRES_SERVER=${POSTGRES_SERVER:-host.docker.internal}
       - AEGIS_AGENT_API_KEY=${AEGIS_AGENT_API_KEY:-change_me_in_env}
+      - INFERENCE_ENGINE_URL=${INFERENCE_ENGINE_URL:-http://host.docker.internal:11434}
+      - MODEL_NAME=${MODEL_NAME:-qwen2.5-7b-graphmind}
       - PYTHONUNBUFFERED=1
     volumes:
-      - ${DATA_DIR:-./data}:/data
+      - graphmind_documents:/data
     depends_on:
       neo4j:
         condition: service_healthy
@@ -112,7 +114,7 @@ services:
       - AGENT_API_KEY=${AEGIS_AGENT_API_KEY:-change_me_in_env}
       - PYTHONUNBUFFERED=1
     volumes:
-      - ${DATA_DIR:-./data}:/data
+      - graphmind_documents:/data
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

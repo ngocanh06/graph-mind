@@ -105,7 +105,23 @@ import json
 summary = {}
 api_available = False
 try:
-    api_res = urllib.request.urlopen("http://127.0.0.1:5000/api/v1/documents?limit=1", timeout=3).read()
+    login_payload = json.dumps({
+        "identifier": os.getenv("VERIFY_API_USER", "admin"),
+        "password": os.getenv("VERIFY_API_PASSWORD", "123456"),
+    }).encode("utf-8")
+    login_req = urllib.request.Request(
+        "http://127.0.0.1:5000/api/v1/auth/login",
+        data=login_payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    login_res = json.loads(urllib.request.urlopen(login_req, timeout=5).read())
+    token = login_res.get("access_token", "")
+    doc_req = urllib.request.Request(
+        "http://127.0.0.1:5000/api/v1/documents?limit=1",
+        headers={"Authorization": f"Bearer {token}"} if token else {},
+    )
+    api_res = urllib.request.urlopen(doc_req, timeout=5).read()
     api_data = json.loads(api_res)
     summary = api_data.get("summary", {})
     api_available = True

@@ -364,29 +364,34 @@ class RestrictedSafeModeRegistry:
             return False, f"Neo4j query error during identity check: {e}", None
 
 # SSE Subscribers
-_SSE_SUBSCRIBERS: List[asyncio.Queue] = []
+_SSE_SUBSCRIBERS: List[tuple] = []
 
 
 def register_sse_subscriber(queue: asyncio.Queue) -> None:
-    _SSE_SUBSCRIBERS.append(queue)
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+    _SSE_SUBSCRIBERS.append((queue, loop))
 
 
 def unregister_sse_subscriber(queue: asyncio.Queue) -> None:
-    try:
-        _SSE_SUBSCRIBERS.remove(queue)
-    except ValueError:
-        pass
+    _SSE_SUBSCRIBERS[:] = [item for item in _SSE_SUBSCRIBERS if item[0] is not queue]
 
 
 def broadcast_watcher_event(event_dict: Dict[str, Any]) -> None:
-    """Safely broadcast event to all active SSE subscribers."""
+    """Safely broadcast event to all active SSE subscribers (thread-safe)."""
     payload = f"data: {json.dumps(event_dict, ensure_ascii=False)}\n\n"
     dead = []
-    for q in list(_SSE_SUBSCRIBERS):
+    for item in list(_SSE_SUBSCRIBERS):
+        q, loop = item
         try:
-            q.put_nowait(payload)
+            if loop is not None and loop.is_running():
+                loop.call_soon_threadsafe(q.put_nowait, payload)
+            else:
+                q.put_nowait(payload)
         except Exception:
-            dead.append(q)
+            dead.append(item)
     for d in dead:
         try:
             _SSE_SUBSCRIBERS.remove(d)

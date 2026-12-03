@@ -71,7 +71,32 @@ const COLLECTION_CONFIG = {
   }
 };
 
-function getCollectionMeta(name) {
+function getCollectionMeta(name, legalAllowed = true) {
+  if (name === "cuad_contracts" && !legalAllowed) {
+    return {
+      ...COLLECTION_CONFIG.cuad_contracts,
+      nameVi: "Tài liệu Nội bộ Phòng ban",
+      nameEn: "Department Documents",
+      tagVi: "Tài liệu & Hồ sơ",
+      tagEn: "Internal Docs",
+      descVi: "Đoạn trích tài liệu thuộc phạm vi phòng ban được phân quyền",
+      descEn: "Document vectors within your authorized department scope",
+      defaultQueryVi: "Tài liệu phòng Kinh doanh",
+      defaultQueryEn: "Sales department documents",
+      suggestionsVi: [
+        "Tài liệu phòng Kinh doanh",
+        "Quy trình bán hàng",
+        "Báo giá & khuyến mãi",
+        "Hồ sơ khách hàng"
+      ],
+      suggestionsEn: [
+        "Sales department documents",
+        "Sales workflow",
+        "Pricing and promotions",
+        "Customer profile"
+      ]
+    };
+  }
   if (COLLECTION_CONFIG[name]) return COLLECTION_CONFIG[name];
   return {
     key: name,
@@ -109,8 +134,8 @@ function StatusBadge({ connected, isVi }) {
   );
 }
 
-function CollectionCard({ col, isSelected, onClick, isVi }) {
-  const meta = getCollectionMeta(col.name);
+function CollectionCard({ col, isSelected, onClick, isVi, legalAllowed = true }) {
+  const meta = getCollectionMeta(col.name, legalAllowed);
   return (
     <div
       onClick={() => onClick(col)}
@@ -311,8 +336,9 @@ function PointCard({ point, index, onExploreRelated, isVi }) {
   );
 }
 
-export default function VectorSearchPanel({ lang = "vi", onExploreRelated = null }) {
+export default function VectorSearchPanel({ lang = "vi", role = "standard", onExploreRelated = null }) {
   const isVi = lang === "vi";
+  const isPrivilegedRole = ["executive", "it_admin", "admin"].includes((role || "").toLowerCase());
 
   const [status, setStatus] = useState(null);
   const [collections, setCollections] = useState([]);
@@ -321,8 +347,18 @@ export default function VectorSearchPanel({ lang = "vi", onExploreRelated = null
   const [pointsLoading, setPointsLoading] = useState(false);
   const [activeTab, setActiveTab] = useState("search"); // "search" | "browse"
 
+  const legalAllowed = useMemo(() => {
+    const cuad = collections.find(c => c.name === "cuad_contracts");
+    if (cuad && typeof cuad.legal_allowed === "boolean") return cuad.legal_allowed;
+    return isPrivilegedRole;
+  }, [collections, isPrivilegedRole]);
+
   // Search state
-  const [searchQuery, setSearchQuery] = useState(isVi ? "Thỏa thuận bảo mật thông tin" : "agreement liability indemnification");
+  const [searchQuery, setSearchQuery] = useState(
+    isPrivilegedRole
+      ? (isVi ? "Thỏa thuận bảo mật thông tin" : "agreement liability indemnification")
+      : (isVi ? "Xe đạp thể thao Mountain" : "Mountain Bikes")
+  );
   const [searchResults, setSearchResults] = useState([]);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchLimit, setSearchLimit] = useState(10);
@@ -333,8 +369,8 @@ export default function VectorSearchPanel({ lang = "vi", onExploreRelated = null
   const BROWSE_LIMIT = 20;
 
   const activeMeta = useMemo(() => {
-    return getCollectionMeta(selectedCollection?.name || "cuad_contracts");
-  }, [selectedCollection]);
+    return getCollectionMeta(selectedCollection?.name || (legalAllowed ? "cuad_contracts" : "adventureworks_entities"), legalAllowed);
+  }, [selectedCollection, legalAllowed]);
 
   // Determine the "other" collection for cross-collection recommendation
   const otherCollection = useMemo(() => {
@@ -343,8 +379,8 @@ export default function VectorSearchPanel({ lang = "vi", onExploreRelated = null
   }, [collections, selectedCollection]);
 
   const otherMeta = useMemo(() => {
-    return otherCollection ? getCollectionMeta(otherCollection.name) : null;
-  }, [otherCollection]);
+    return otherCollection ? getCollectionMeta(otherCollection.name, legalAllowed) : null;
+  }, [otherCollection, legalAllowed]);
 
   const loadStatus = useCallback(async () => {
     const [st, cols] = await Promise.all([
@@ -355,17 +391,21 @@ export default function VectorSearchPanel({ lang = "vi", onExploreRelated = null
     const colList = cols?.data || [];
     setCollections(colList);
 
-    // Prefer cuad_contracts by default so contract queries yield immediate results
-    if (!selectedCollection && colList.length > 0) {
-      const preferred = colList.find(c => c.name === "cuad_contracts") || colList[0];
+    const stillValid = selectedCollection && colList.some(c => c.name === selectedCollection.name);
+    if (!stillValid && colList.length > 0) {
+      const cuad = colList.find(c => c.name === "cuad_contracts");
+      const canLegal = cuad && typeof cuad.legal_allowed === "boolean" ? cuad.legal_allowed : isPrivilegedRole;
+      const preferred = canLegal
+        ? (cuad || colList[0])
+        : (colList.find(c => c.name === "adventureworks_entities") || colList[0]);
       setSelectedCollection(preferred);
-      const meta = getCollectionMeta(preferred.name);
+      const meta = getCollectionMeta(preferred.name, canLegal);
       const defQ = (isVi ? meta.defaultQueryVi : meta.defaultQueryEn) || meta.defaultQuery;
       if (defQ) {
         setSearchQuery(defQ);
       }
     }
-  }, [selectedCollection]);
+  }, [selectedCollection, isPrivilegedRole, isVi]);
 
   useEffect(() => {
     loadStatus();
@@ -399,21 +439,9 @@ export default function VectorSearchPanel({ lang = "vi", onExploreRelated = null
 
   const handleSwitchCollection = (col) => {
     setSelectedCollection(col);
-    const meta = getCollectionMeta(col.name);
-    // If switching to ERP and query is contract-oriented, or vice versa, adapt default
-    const isSwitchingToErp = col.name === "adventureworks_entities";
-    const isContractQuery = /agreement|liability|indemnification|clause|contract/i.test(searchQuery);
-    const isErpQuery = /bike|order|customer|brakes|pedal|roger/i.test(searchQuery);
-
-    let nextQ = searchQuery;
-    if (isSwitchingToErp && isContractQuery) {
-      nextQ = (isVi ? meta.defaultQueryVi : meta.defaultQueryEn) || meta.defaultQuery || (isVi ? "Xe đạp thể thao Mountain" : "Mountain Bikes");
-      setSearchQuery(nextQ);
-    } else if (!isSwitchingToErp && isErpQuery) {
-      nextQ = (isVi ? meta.defaultQueryVi : meta.defaultQueryEn) || meta.defaultQuery || (isVi ? "Thỏa thuận bảo mật thông tin" : "agreement liability indemnification");
-      setSearchQuery(nextQ);
-    }
-
+    const meta = getCollectionMeta(col.name, legalAllowed);
+    const nextQ = (isVi ? meta.defaultQueryVi : meta.defaultQueryEn) || meta.defaultQuery || searchQuery;
+    setSearchQuery(nextQ);
     handleSearch(nextQ, col.name);
   };
 
@@ -520,6 +548,7 @@ export default function VectorSearchPanel({ lang = "vi", onExploreRelated = null
               isSelected={selectedCollection?.name === col.name}
               onClick={handleSwitchCollection}
               isVi={isVi}
+              legalAllowed={legalAllowed}
             />
           ))}
 
@@ -538,9 +567,13 @@ export default function VectorSearchPanel({ lang = "vi", onExploreRelated = null
               <i className="fa-solid fa-circle-info" style={{ marginRight: 4, color: "#0284c7" }} />
               {isVi ? "Phạm vi tra cứu:" : "Search Scope:"}
             </strong>
-            {isVi
-              ? "Chọn bộ sưu tập Hợp đồng để tra cứu điều khoản pháp lý, hoặc chọn Doanh nghiệp để tìm kiếm sản phẩm và đơn hàng."
-              : "Select Legal Contracts for clauses, or Enterprise Data for products and sales orders."}
+            {legalAllowed
+              ? (isVi
+                  ? "Chọn bộ sưu tập Hợp đồng để tra cứu điều khoản pháp lý, hoặc chọn Doanh nghiệp để tìm kiếm sản phẩm và đơn hàng."
+                  : "Select Legal Contracts for clauses, or Enterprise Data for products and sales orders.")
+              : (isVi
+                  ? "Bạn chỉ được tra cứu các vector thuộc phạm vi phòng ban và dữ liệu được phân quyền."
+                  : "You can only search vectors within your authorized department scope.")}
           </div>
         </div>
 

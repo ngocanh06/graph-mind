@@ -551,8 +551,9 @@ def get_risk_alerts(
                     MATCH (c:Document)
                     WHERE c.department = 'Pháp chế (Legal)' OR c.department IS NULL OR c.name ENDS WITH '.pdf' OR c.name ENDS WITH '.PDF'
                     OPTIONAL MATCH (comp:Company)-[:PARTY_TO]->(c)
+                    WITH c, [x IN collect(DISTINCT trim(coalesce(comp.name, ''))) WHERE size(x) >= 3 AND NOT toLower(x) STARTS WITH 'that ' AND NOT toLower(x) STARTS WITH 'which ' AND NOT toLower(x) STARTS WITH 'who '][0] AS partner
                     RETURN c.id AS id, c.name AS name, coalesce(c.department, 'Hợp đồng Pháp chế') AS type,
-                           c.contractValue AS value, comp.name AS partner, c.expirationDate AS expDate, c.lastModified AS date
+                           c.contractValue AS value, partner, c.expirationDate AS expDate, c.lastModified AS date
                     LIMIT 8
                     """
                     expiring_records = neo4j_client.run_cypher(exp_cypher)
@@ -719,6 +720,7 @@ def get_risk_alerts(
                     "category": "LEGAL_COMPLIANCE",
                     "source": "CUAD_NEO4J",
                     "contractId": rec.get("id"),
+                    "docId": rec.get("name") or rec.get("id"),
                     "date": rec.get("date"),
                     "meta": [
                         {"label": "Contract ID", "value": rec.get("id")},
@@ -749,6 +751,7 @@ def get_risk_alerts(
                     "category": "LEGAL_COMPLIANCE",
                     "source": "CUAD_NEO4J",
                     "contractId": rec.get("id"),
+                    "docId": rec.get("name") or rec.get("id"),
                     "date": rec.get("date"),
                     "meta": [
                         {"label": "Contract ID", "value": rec.get("id")},
@@ -824,9 +827,14 @@ def get_risk_alerts(
             except Exception as e:
                 logger.warning(f"[Risk] Query negative margin/discount error: {e}")
 
+        critical_count = sum(
+            1 for a in alerts
+            if (a.get("severity") or "").upper() == "CRITICAL" or a.get("variant") in ("danger", "critical")
+        )
         return {
             "success": True,
             "totalAlerts": len(alerts),
+            "criticalAlerts": critical_count,
             "data": alerts,
             "rbac": {
                 "role": effective_role,

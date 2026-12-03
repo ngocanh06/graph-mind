@@ -108,6 +108,8 @@ def test_s1_ui_04_executive_login_redirects_to_dashboard_and_stores_jwt(page: Pa
     """S1_UI_04: Successful Executive login saves JWT in localStorage and enters Home/Dashboard."""
     _mock_backend_apis(page, login_status=200, role="executive", username="exec")
     page.goto(f"{BASE_URL}/?mode=login", wait_until="domcontentloaded")
+    page.locator("#login-identifier").fill("exec")
+    page.locator("input[type='password']").fill("123456")
     page.locator("button[type='submit']").click()
     page.wait_for_timeout(1000)
     token = page.evaluate("() => localStorage.getItem('aegis_token')")
@@ -119,6 +121,8 @@ def test_s1_ui_05_role_based_navrail_visibility(page: Page):
     """S1_UI_05: Standard User does not see IT Admin settings menu; IT Admin does."""
     _mock_backend_apis(page, login_status=200, role="standard", username="ops")
     page.goto(f"{BASE_URL}/?mode=login", wait_until="domcontentloaded")
+    page.locator("#login-identifier").fill("ops")
+    page.locator("input[type='password']").fill("123456")
     page.locator("button[type='submit']").click()
     page.wait_for_timeout(1000)
     body_text = page.locator("body").inner_text()
