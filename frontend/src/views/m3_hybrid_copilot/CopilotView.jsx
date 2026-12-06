@@ -2120,23 +2120,6 @@ export default function CopilotView({
               minHeight: "100%"
             }}>
 
-            {/* Context notice */}
-            <div style={{ display: "flex", justifyContent: "center" }}>
-              <div style={{
-                padding: "6px 14px",
-                borderRadius: 99,
-                background: "var(--surface-2)",
-                border: "1px solid var(--border)",
-                fontSize: 11.5,
-                color: "var(--text-3)",
-                display: "flex",
-                alignItems: "center",
-                gap: 6
-              }}>
-                <ShieldCheck size={13} color="var(--blue)" />
-                <span>{isVi ? "Phạm vi:" : "Scope:"} <strong>{role === "executive" || role === "it_admin" ? (isVi ? "Hợp đồng CUAD & AdventureWorks ERP" : "CUAD Contracts & AdventureWorks ERP") : (isVi ? "Kho Tri thức Phòng ban & AdventureWorks ERP" : "Department Knowledge & AdventureWorks ERP")}</strong> (RBAC: {isVi ? (currentUser?.badge || role) : (currentUser?.badgeEn || role)})</span>
-              </div>
-            </div>
 
             {/* US37 · PB59 · UC.18: Pinned Department Document Notice Banner */}
             {currentSessionDetail?.isPinned && (
@@ -2231,30 +2214,9 @@ export default function CopilotView({
                 gap: 20
               }}>
                 <div>
-                  <div style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
-                    padding: "4px 12px",
-                    borderRadius: 99,
-                    background: "var(--blue-soft)",
-                    border: "1px solid rgba(37,99,235,0.25)",
-                    fontSize: 11.5,
-                    fontWeight: 700,
-                    color: "var(--blue)",
-                    marginBottom: 10
-                  }}>
-                    <ShieldCheck size={13} />
-                    <span>{isVi ? "Ground-Truth Verified Engine" : "Ground-Truth Verified Engine"}</span>
-                  </div>
                   <h3 style={{ fontSize: 22, fontWeight: 800, color: "var(--text-1)", margin: "0 0 8px", fontFamily: "var(--f-display)", letterSpacing: "-0.02em" }}>
                     {isVi ? "Bạn cần phân tích hoặc tra cứu dữ liệu nào hôm nay?" : "How can AI Copilot assist your workflow today?"}
                   </h3>
-                  <p style={{ fontSize: 13.5, color: "var(--text-3)", maxWidth: 540, margin: "0 auto", lineHeight: 1.6 }}>
-                    {isVi
-                      ? "Hỏi đáp tự nhiên trên dữ liệu kinh doanh AdventureWorks ERP và pháp chế hợp đồng CUAD. Mọi phân tích đều được kiểm chứng từ Neo4j & Qdrant kèm trích dẫn nguồn xác thực."
-                      : "Query freely across AdventureWorks ERP and CUAD legal contracts with grounded evidence citations verified against Neo4j entity graphs and Qdrant vectors."}
-                  </p>
                 </div>
 
                 <div style={{
@@ -2513,7 +2475,18 @@ export default function CopilotView({
                           display: "inline-flex",
                           alignItems: "center"
                         }}>
-                          {msg.verifiedBadge || msg.model || "GraphMind AI"}
+                          {(() => {
+                            const raw = msg.verifiedBadge || msg.model || "GraphMind AI";
+                            if (!isVi) return raw;
+                            const badgeViMap = {
+                              "Refused (Ungrounded / ACL Restricted)": "Từ chối (Chưa có dữ liệu đối chứng / Giới hạn quyền)",
+                              "Hybrid GraphRAG Verified": "Đã kiểm chứng GraphRAG",
+                              "GraphMind AI Local": "GraphMind AI cục bộ",
+                              "AI Local Engine": "AI cục bộ",
+                              "Offline": "Ngoại tuyến",
+                            };
+                            return badgeViMap[raw] || raw;
+                          })()}
                         </span>
                           {(() => {
                             const confRaw = msg.confidenceScore !== undefined ? msg.confidenceScore : (parseInt(msg.confidence) || 92);

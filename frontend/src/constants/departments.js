@@ -15,7 +15,8 @@
 export const DEPARTMENTS = [
   {
     key: "legal",
-    displayName: "Pháp chế (Legal)",
+    displayName: "Pháp chế",
+    displayNameEn: "Legal",
     shortName: "Pháp chế",
     folder: "legal",
     filterValue: "Pháp chế",
@@ -26,7 +27,8 @@ export const DEPARTMENTS = [
   },
   {
     key: "sales",
-    displayName: "Kinh doanh (Sales)",
+    displayName: "Kinh doanh",
+    displayNameEn: "Sales",
     shortName: "Kinh doanh",
     folder: "sales",
     filterValue: "Kinh doanh",
@@ -38,6 +40,7 @@ export const DEPARTMENTS = [
   {
     key: "accounting_procurement",
     displayName: "Kế toán / Thu mua",
+    displayNameEn: "Accounting / Procurement",
     shortName: "Kế toán / Thu mua",
     folder: "accounting_procurement",
     filterValue: "Kế toán / Thu mua",
@@ -48,8 +51,9 @@ export const DEPARTMENTS = [
   },
   {
     key: "it",
-    displayName: "Công nghệ / IT",
-    shortName: "Công nghệ / IT",
+    displayName: "Công nghệ thông tin",
+    displayNameEn: "IT",
+    shortName: "Công nghệ thông tin",
     folder: "it",
     filterValue: "Công nghệ / IT",
     color: "blue",
@@ -59,8 +63,9 @@ export const DEPARTMENTS = [
   },
   {
     key: "rnd",
-    displayName: "R&D",
-    shortName: "R&D",
+    displayName: "Nghiên cứu & Phát triển",
+    displayNameEn: "R&D",
+    shortName: "Nghiên cứu & Phát triển",
     folder: "rnd",
     filterValue: "R&D",
     color: "purple",

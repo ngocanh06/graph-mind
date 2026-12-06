@@ -235,21 +235,6 @@ export default function LandingPage({
               onClick={onShowLogin}
               style={{
                 background: "transparent",
-                border: "none",
-                color: "#ffffff",
-                fontSize: "13.5px",
-                fontWeight: "600",
-                cursor: "pointer",
-                padding: "8px 14px"
-              }}
-            >
-              {isVi ? "Đăng Nhập" : "Sign In"}
-            </button>
-
-            <button
-              onClick={onEnterPlatform}
-              style={{
-                background: "transparent",
                 border: "1.8px solid #ffffff",
                 color: "#ffffff",
                 fontSize: "13px",
@@ -268,7 +253,7 @@ export default function LandingPage({
                 e.currentTarget.style.color = "#ffffff";
               }}
             >
-              {isVi ? "Vào Nền Tảng" : "Try for free"}
+              {isVi ? "Đăng nhập" : "Sign In"}
             </button>
           </div>
         </div>

@@ -96,7 +96,7 @@ function isViewAllowedForRole(targetView, userRole) {
 
 function getInitialRouting() {
   try {
-    const hasToken = Boolean(localStorage.getItem("aegis_token"));
+    const hasToken = Boolean(localStorage.getItem("aegis_auth_user") || localStorage.getItem("aegis_token"));
     // 1. Kiểm tra query parameters (?view=... hoặc ?mode=...)
     const params = new URLSearchParams(window.location.search);
     const queryView = params.get("view");

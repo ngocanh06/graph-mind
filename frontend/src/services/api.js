@@ -3,11 +3,35 @@
  * Communicates with Python FastAPI backend (port 5000) with offline fallback
  */
 
+const _defaultApiHost =
+  typeof window !== "undefined" && window.location?.hostname
+    ? window.location.hostname
+    : "127.0.0.1";
+
 export const API_ORIGIN = (
   (typeof import.meta !== "undefined" && import.meta.env?.VITE_API_BASE) ||
-  "http://127.0.0.1:5000"
+  `http://${_defaultApiHost}:5000`
 ).replace(/\/+$/, "");
 export const API_BASE = `${API_ORIGIN}/api`;
+
+// Automatically attach HttpOnly auth cookies (credentials: "include") for all backend API requests
+if (typeof window !== "undefined" && typeof window.fetch === "function" && !window.__aegisFetchWrapped) {
+  const _origFetch = window.fetch.bind(window);
+  window.fetch = (input, init = {}) => {
+    try {
+      const url = typeof input === "string" ? input : (input && input.url) || "";
+      const isBackendUrl =
+        url.startsWith(API_ORIGIN) ||
+        url.startsWith("/api/") ||
+        /^https?:\/\/(localhost|127\.0\.0\.1):5000\//.test(url);
+      if (isBackendUrl && !init.credentials) {
+        return _origFetch(input, { ...init, credentials: "include" });
+      }
+    } catch {}
+    return _origFetch(input, init);
+  };
+  window.__aegisFetchWrapped = true;
+}
 
 export function triggerConcurrentLoginKicked(message) {
   const kickMsg = message || "Tài khoản của bạn vừa được đăng nhập từ một thiết bị hoặc trình duyệt khác. Bạn đã được tự động đăng xuất để bảo vệ dữ liệu.";
@@ -38,20 +62,20 @@ export async function fetchHealth() {
 }
 
 export async function fetchSignals() {
-  const token = typeof localStorage !== "undefined" ? localStorage.getItem("aegis_token") : null;
-  if (!token) return null;
+  const hasSession = typeof localStorage !== "undefined" && Boolean(localStorage.getItem("aegis_auth_user") || localStorage.getItem("aegis_token"));
+  if (!hasSession) return null;
   try {
-    const res = await fetch(`${API_BASE}/signals`, { headers: getAuthHeaders() });
+    const res = await fetch(`${API_BASE}/signals`, { headers: getAuthHeaders(), credentials: "include" });
     if (res.ok) return await res.json();
   } catch (e) { }
   return null;
 }
 
 export async function fetchEntities() {
-  const token = typeof localStorage !== "undefined" ? localStorage.getItem("aegis_token") : null;
-  if (!token) return null;
+  const hasSession = typeof localStorage !== "undefined" && Boolean(localStorage.getItem("aegis_auth_user") || localStorage.getItem("aegis_token"));
+  if (!hasSession) return null;
   try {
-    const res = await fetch(`${API_BASE}/graph/entities`, { headers: getAuthHeaders() });
+    const res = await fetch(`${API_BASE}/graph/entities`, { headers: getAuthHeaders(), credentials: "include" });
     if (res.ok) return await res.json();
   } catch (e) { }
   return null;
@@ -438,6 +462,7 @@ export async function fetchRepositoryDocuments(params = {}, currentUser = null) 
     if (params.search) sp.set("search", params.search);
     if (params.doc_type && params.doc_type !== "ALL") sp.set("doc_type", params.doc_type);
     if (params.dept && params.dept !== "ALL") sp.set("dept", params.dept);
+    if (params.status && params.status !== "ALL") sp.set("status", params.status);
     if (params.sort_by && params.sort_by !== "default") sp.set("sort_by", params.sort_by);
     if (params.new_only) sp.set("new_only", "true");
     if (params.limit) sp.set("limit", params.limit);

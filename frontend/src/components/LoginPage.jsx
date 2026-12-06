@@ -12,14 +12,27 @@ export default function LoginPage({
   lang = "vi",
   t = {},
   kickedNotice = "",
-  onClearKickedNotice = () => {}
+  onClearKickedNotice = () => { }
 }) {
   const isVi = lang === "vi";
 
   // Thông tin đăng nhập
-  const [identifier, setIdentifier] = useState("");
+  const [identifier, setIdentifier] = useState(() => {
+    try {
+      return localStorage.getItem("aegis_remembered_identifier") || "";
+    } catch {
+      return "";
+    }
+  });
   const [password, setPassword] = useState("");
-  const [rememberMe, setRememberMe] = useState(true);
+  const [rememberMe, setRememberMe] = useState(() => {
+    try {
+      const saved = localStorage.getItem("aegis_remember_me");
+      return saved === null ? true : saved === "true";
+    } catch {
+      return true;
+    }
+  });
   const [isAuthenticating, setIsAuthenticating] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
@@ -38,7 +51,7 @@ export default function LoginPage({
       if (sessionStorage.getItem("aegis_kicked_notice")) {
         sessionStorage.removeItem("aegis_kicked_notice");
       }
-    } catch (e) {}
+    } catch (e) { }
   }, []);
 
   // Nhanh chóng chọn tài khoản mẫu đã seed trong DB
@@ -72,9 +85,20 @@ export default function LoginPage({
       // 1. Gọi API FastAPI xác thực qua PostgreSQL
       const data = await loginApi(targetIdentifier, password);
 
-      // Lưu JWT Token và User Info
-      if (data.access_token) {
-        localStorage.setItem("aegis_token", data.access_token);
+      // Lưu/xóa tên đăng nhập theo checkbox "Ghi nhớ phiên làm việc" (không lưu mật khẩu vào localStorage)
+      try {
+        localStorage.setItem("aegis_remember_me", rememberMe ? "true" : "false");
+        if (rememberMe) {
+          localStorage.setItem("aegis_remembered_identifier", targetIdentifier);
+        } else {
+          localStorage.removeItem("aegis_remembered_identifier");
+        }
+      } catch { }
+
+      // JWT đã được backend lưu trong HttpOnly cookie (chống XSS); không lưu token vào localStorage
+      localStorage.removeItem("aegis_token");
+      localStorage.removeItem("access_token");
+      if (data.user) {
         localStorage.setItem("aegis_auth_user", JSON.stringify(data.user));
       }
 
@@ -320,7 +344,7 @@ export default function LoginPage({
             </button>
           </div>
 
-                    {/* Cảnh báo bảo mật: Phiên bị đá do đăng nhập trùng tài khoản */}
+          {/* Cảnh báo bảo mật: Phiên bị đá do đăng nhập trùng tài khoản */}
           {kickedMessage && (
             <div style={{
               background: "#fffbeb",
@@ -378,43 +402,43 @@ export default function LoginPage({
 
           {/* Hộp chọn nhanh chỉ hiển thị khi bật cờ VITE_DEMO_ACCOUNTS=true */}
           {import.meta.env.VITE_DEMO_ACCOUNTS === "true" && (
-          <div style={{
-            background: "#f8fafc",
-            border: "1px solid #e2e8f0",
-            borderRadius: "8px",
-            padding: "10px 12px",
-            marginBottom: "16px"
-          }}>
-            <div style={{ fontSize: "11px", fontWeight: "700", color: "#64748b", marginBottom: "6px", display: "flex", justifyContent: "space-between" }}>
-              <span>{isVi ? "TÀI KHOẢN MẪU (DEMO MODE):" : "DEMO ACCOUNTS:"}</span>
+            <div style={{
+              background: "#f8fafc",
+              border: "1px solid #e2e8f0",
+              borderRadius: "8px",
+              padding: "10px 12px",
+              marginBottom: "16px"
+            }}>
+              <div style={{ fontSize: "11px", fontWeight: "700", color: "#64748b", marginBottom: "6px", display: "flex", justifyContent: "space-between" }}>
+                <span>{isVi ? "TÀI KHOẢN MẪU (DEMO MODE):" : "DEMO ACCOUNTS:"}</span>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "6px" }}>
+                {[
+                  { key: "exec", label: "exec", name: isVi ? "Lãnh đạo" : "Executive", color: "#0891b2" },
+                  { key: "admin", label: "admin", name: "Admin", color: "#d97706" },
+                  { key: "manager", label: "manager", name: isVi ? "Quản lý" : "Manager", color: "#059669" },
+                  { key: "ops", label: "ops", name: isVi ? "Nghiệp vụ" : "Operations", color: "#2563eb" },
+                ].map((acc) => (
+                  <button
+                    key={acc.key}
+                    type="button"
+                    onClick={() => handleQuickSelect(acc.key, "123456")}
+                    style={{
+                      background: identifier === acc.key ? `${acc.color}15` : "#ffffff",
+                      border: `1.5px solid ${identifier === acc.key ? acc.color : "#cbd5e1"}`,
+                      borderRadius: "6px",
+                      padding: "6px 4px",
+                      cursor: "pointer",
+                      textAlign: "center",
+                      transition: "all 0.15s ease"
+                    }}
+                  >
+                    <div style={{ fontSize: "11.5px", fontWeight: "700", color: acc.color }}>{acc.label}</div>
+                    <div style={{ fontSize: "9.5px", color: "#64748b", marginTop: "2px" }}>{acc.name}</div>
+                  </button>
+                ))}
+              </div>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "6px" }}>
-              {[
-                { key: "exec", label: "exec", name: isVi ? "Lãnh đạo" : "Executive", color: "#0891b2" },
-                { key: "admin", label: "admin", name: "Admin", color: "#d97706" },
-                { key: "manager", label: "manager", name: isVi ? "Quản lý" : "Manager", color: "#059669" },
-                { key: "ops", label: "ops", name: isVi ? "Nghiệp vụ" : "Operations", color: "#2563eb" },
-              ].map((acc) => (
-                <button
-                  key={acc.key}
-                  type="button"
-                  onClick={() => handleQuickSelect(acc.key, "123456")}
-                  style={{
-                    background: identifier === acc.key ? `${acc.color}15` : "#ffffff",
-                    border: `1.5px solid ${identifier === acc.key ? acc.color : "#cbd5e1"}`,
-                    borderRadius: "6px",
-                    padding: "6px 4px",
-                    cursor: "pointer",
-                    textAlign: "center",
-                    transition: "all 0.15s ease"
-                  }}
-                >
-                  <div style={{ fontSize: "11.5px", fontWeight: "700", color: acc.color }}>{acc.label}</div>
-                  <div style={{ fontSize: "9.5px", color: "#64748b", marginTop: "2px" }}>{acc.name}</div>
-                </button>
-              ))}
-            </div>
-          </div>
           )}
 
           {/* Thông báo lỗi nếu đăng nhập sai */}
@@ -502,6 +526,7 @@ export default function LoginPage({
                 type="password"
                 autoComplete="current-password"
                 value={password}
+                placeholder={isVi ? "Nhập mật khẩu bảo mật..." : "Enter your password..."}
                 required
                 onChange={(e) => setPassword(e.target.value)}
                 style={{

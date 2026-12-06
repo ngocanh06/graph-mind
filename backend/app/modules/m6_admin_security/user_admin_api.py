@@ -392,13 +392,19 @@ async def reset_password(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy tài khoản.")
 
     target.password_hash = get_password_hash(body.new_password)
+    if target.user_id != actor.user_id:
+        try:
+            from app.modules.m6_admin_security.session_service import clear_active_session
+            await clear_active_session(db, target.user_id)
+        except Exception:
+            pass
     await log_action(
         db,
         action="PASSWORD_RESET",
         actor_id=actor.user_id,
         resource_type="user",
         resource_id=str(target.user_id),
-        detail=f"email={target.email}",
+        detail=f"Admin đặt lại mật khẩu và thu hồi phiên cũ — email={target.email}",
     )
     await db.commit()
     await db.refresh(target)

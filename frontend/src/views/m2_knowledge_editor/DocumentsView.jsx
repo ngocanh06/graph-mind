@@ -19,7 +19,7 @@ import { DEPARTMENTS, resolveDepartment, getAllowedDepartmentsForRole } from '..
 const formatDocTitle = (name) => {
   if (!name) return { main: "", sub: null };
   const clean = name.replace(/\.(pdf|docx|xlsx|csv|txt|json)$/i, "");
-  
+
   if (name.includes("Hop_Dong_Cung_Cap_Dich_Vu_Phan_Mem")) {
     return { main: "Hợp đồng Cung cấp Dịch vụ Phần mềm (IT)", sub: name };
   }
@@ -56,7 +56,7 @@ const formatDocTitle = (name) => {
     contractType = contractType.split(" ").map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(" ");
     const yearMatch = clean.match(/(20\d{2}|19\d{2})/);
     const yearStr = yearMatch ? ` (${yearMatch[1]})` : "";
-    
+
     if (contractType && isNaN(contractType) && contractType.length > 2) {
       return { main: `${company} — ${contractType}${yearStr}`, sub: name };
     }
@@ -364,6 +364,7 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
       search: searchQuery,
       doc_type: docFilter,
       dept: deptFilter,
+      status: statusFilter,
       sort_by: filterNewest === "NEWEST_FIRST" ? "newest" : (filterNewest === "NAME_ASC" ? "name_asc" : "default"),
       new_only: filterNewest === "NEW_ONLY",
       limit: pageSize,
@@ -378,7 +379,7 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
       setIsLoading(false);
     });
     return () => { active = false; };
-  }, [searchQuery, docFilter, deptFilter, filterNewest, currentPage, pageSize, reloadTrigger, currentUser]);
+  }, [searchQuery, docFilter, deptFilter, statusFilter, filterNewest, currentPage, pageSize, reloadTrigger, currentUser]);
 
   const accessibleDocs = useMemo(() => {
     return docsList || [];
@@ -618,22 +619,15 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
       {/* HEADER BANNER (SCREEN-015) */}
       {/* ========================================================================= */}
       <div className="bg-surface-container-lowest p-6 rounded-2xl border border-outline-variant/30 flex flex-col lg:flex-row lg:items-center justify-between gap-6 shadow-xs">
-        <div className="space-y-2 max-w-3xl">
+        <div className="space-y-2 shrink-0">
           <div className="flex items-center gap-2">
             <span className="px-2.5 py-0.5 rounded-md bg-secondary-fixed text-on-secondary-fixed text-xs font-bold">
-              Vector + Graph Ingestion
+              {isVi ? "Nạp Vector & Đồ thị" : "Vector + Graph Ingestion"}
             </span>
           </div>
-          <h1 className="text-2xl font-bold text-on-surface tracking-tight">
+          <h1 className="text-xl xl:text-2xl font-bold text-on-surface tracking-tight whitespace-nowrap">
             {isVi ? "Kho tài liệu & Dữ liệu Tri thức" : "Knowledge Base (Document & Data Explorer)"}
           </h1>
-          <p className="text-sm text-on-surface-variant leading-relaxed">
-            {isVi
-              ? isLegalAllowed
-                ? `Khám phá ${summary.total_items || totalCount} tài liệu (${summary.cuad_contracts || 0} hợp đồng CUAD & dữ liệu AdventureWorks) với ${summary.total_chunks?.toLocaleString() || 0} vector chunks trong Qdrant. Click vào thẻ để mở bảng xem trước chi tiết.`
-                : `Khám phá ${summary.total_items || totalCount} tài liệu tri thức phòng ban (${summary.departments_count || visibleDepartments.length} phòng ban: ${summary.department_names_display || "Kinh doanh, IT, R&D"}). Click vào thẻ để mở bảng xem trước chi tiết.`
-              : `Explore ${summary.total_items || totalCount} documents across ${summary.departments_count || visibleDepartments.length} departments. Click any card to open the preview inspector.`}
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -756,7 +750,7 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                 onMouseLeave={(e) => e.currentTarget.style.background = "var(--surface-2, #f8fafc)"}
               >
                 <Icon name="fa-solid fa-rotate" size={13} style={{ color: "var(--text-3, #64748b)" }} />
-                <span>{isVi ? "Đồng bộ Schema" : "Sync Schema"}</span>
+                <span>{isVi ? "Đồng bộ cấu trúc" : "Sync Schema"}</span>
               </button>
             </>
           ) : (
@@ -794,10 +788,10 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                 <div>
                   <div className="flex items-center gap-2">
                     <h3 className="font-bold text-sm text-on-surface">
-                      {isVi ? "Tiến trình đồng bộ CUAD Ingestion" : "CUAD Ingestion Pipeline Progress"}
+                      {isVi ? "Tiến trình đồng bộ tài liệu" : "CUAD Ingestion Pipeline Progress"}
                     </h3>
                     <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300">
-                      {isVi ? "Đang xử lý / Ingesting" : "Processing"}
+                      {isVi ? "Đang xử lý" : "Processing"}
                     </span>
                   </div>
                   <p className="text-xs text-on-surface-variant mt-0.5">
@@ -838,7 +832,7 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
               </span>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-bold text-on-surface">
-                  {isVi ? "Đồng bộ CUAD Ingestion" : "CUAD Ingestion Pipeline"}:
+                  {isVi ? "Đồng bộ tài liệu" : "CUAD Ingestion Pipeline"}:
                 </span>
                 <span className="text-on-surface-variant">
                   {isVi
@@ -880,14 +874,32 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
             </div>
             <p className="text-[11px] text-outline mt-0.5 truncate">
               {isLegalAllowed
-                ? `${summary.cuad_contracts || 0} CUAD + ${summary.adventureworks_datasets || 0} AW`
+                ? (isVi
+                  ? `${summary.cuad_contracts || 0} hợp đồng + ${summary.adventureworks_datasets || 0} bộ dữ liệu`
+                  : `${summary.cuad_contracts || 0} CUAD + ${summary.adventureworks_datasets || 0} AW`)
                 : `${summary.total_items || totalCount} ${isVi ? "tài liệu nội bộ" : "internal documents"}`}
             </p>
           </div>
         </div>
 
-        {/* Card 2: Indexed Documents */}
-        <div className="bg-surface-container-lowest p-4 rounded-2xl border border-outline-variant/30 shadow-xs flex flex-col justify-between">
+        {/* Card 2: Indexed Documents (Click to filter) */}
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => {
+            setStatusFilter((prev) => (prev === "INDEXED" ? "ALL" : "INDEXED"));
+            setCurrentPage(1);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setStatusFilter((prev) => (prev === "INDEXED" ? "ALL" : "INDEXED"));
+              setCurrentPage(1);
+            }
+          }}
+          title={isVi ? "Nhấn để lọc các tài liệu đã lập chỉ mục" : "Click to filter indexed documents"}
+          className={`bg-surface-container-lowest p-4 rounded-2xl border shadow-xs flex flex-col justify-between cursor-pointer transition-all hover:border-emerald-400 ${statusFilter === "INDEXED" ? "border-emerald-500 ring-2 ring-emerald-400/30" : "border-outline-variant/30"}`}
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-emerald-700">
               {isVi ? "Đã lập chỉ mục" : "Indexed Documents"}
@@ -901,13 +913,29 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
               {summary.indexed_documents}
             </div>
             <p className="text-[11px] text-emerald-600 mt-0.5">
-              Qdrant + Neo4j ✓
+              {isVi ? "Đã đồng bộ ✓" : "Qdrant + Neo4j ✓"}
             </p>
           </div>
         </div>
 
-        {/* Card 3: Processing / Pending */}
-        <div className="bg-surface-container-lowest p-4 rounded-2xl border border-outline-variant/30 shadow-xs flex flex-col justify-between">
+        {/* Card 3: Processing / Pending (Click to filter) */}
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => {
+            setStatusFilter((prev) => (prev === "PENDING" ? "ALL" : "PENDING"));
+            setCurrentPage(1);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setStatusFilter((prev) => (prev === "PENDING" ? "ALL" : "PENDING"));
+              setCurrentPage(1);
+            }
+          }}
+          title={isVi ? "Nhấn để lọc các tài liệu đang xử lý / chờ" : "Click to filter pending documents"}
+          className={`bg-surface-container-lowest p-4 rounded-2xl border shadow-xs flex flex-col justify-between cursor-pointer transition-all hover:border-amber-400 ${statusFilter === "PENDING" ? "border-amber-500 ring-2 ring-amber-400/30" : "border-outline-variant/30"}`}
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-amber-700">
               {isVi ? "Đang xử lý / Chờ" : "Processing / Pending"}
@@ -926,8 +954,24 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
           </div>
         </div>
 
-        {/* Card 4: Failed */}
-        <div className="bg-surface-container-lowest p-4 rounded-2xl border border-outline-variant/30 shadow-xs flex flex-col justify-between">
+        {/* Card 4: Failed (Click to filter) */}
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => {
+            setStatusFilter((prev) => (prev === "FAILED" ? "ALL" : "FAILED"));
+            setCurrentPage(1);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setStatusFilter((prev) => (prev === "FAILED" ? "ALL" : "FAILED"));
+              setCurrentPage(1);
+            }
+          }}
+          title={isVi ? "Nhấn để lọc các tài liệu thất bại" : "Click to filter failed documents"}
+          className={`bg-surface-container-lowest p-4 rounded-2xl border shadow-xs flex flex-col justify-between cursor-pointer transition-all hover:border-rose-400 ${statusFilter === "FAILED" ? "border-rose-500 ring-2 ring-rose-400/30" : "border-outline-variant/30"}`}
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-on-surface-variant">
               {isVi ? "Thất bại" : "Failed"}
@@ -950,7 +994,7 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
         <div className="bg-surface-container-lowest p-4 rounded-2xl border border-outline-variant/30 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-primary">
-              {isVi ? "Tổng Phân Mảnh Vector" : "Total Chunks"}
+              {isVi ? "Tổng phân mảnh" : "Total Chunks"}
             </span>
             <div className="w-7 h-7 rounded-lg bg-primary-fixed/50 text-primary flex items-center justify-center text-xs">
               <Icon name="fa-solid fa-cube" size={13} />
@@ -961,7 +1005,7 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
               {summary.total_chunks?.toLocaleString() || 0}
             </div>
             <p className="text-[11px] text-outline mt-0.5">
-              cuad_contracts DB
+              {isVi ? "Kho chỉ mục tài liệu" : "cuad_contracts DB"}
             </p>
           </div>
         </div>
@@ -980,8 +1024,8 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
             <div className="text-2xl font-bold text-on-surface font-mono">
               {summary.departments_count || visibleDepartments.length}
             </div>
-            <p className="text-[11px] text-outline mt-0.5 truncate" title={summary.department_names_display || "Phòng ban được phân quyền"}>
-              {summary.department_names_display || visibleDepartments.map(d => d.shortName).join(", ")}
+            <p className="text-[11px] text-outline mt-0.5 truncate" title={visibleDepartments.map(d => isVi ? d.displayName : d.displayNameEn).join(", ")}>
+              {visibleDepartments.map(d => isVi ? d.displayName : d.displayNameEn).join(", ")}
             </p>
           </div>
         </div>
@@ -991,9 +1035,9 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
       {/* FILTER & SEARCH TOOLBAR */}
       {/* ========================================================================= */}
       <div className="bg-surface-container-lowest p-4 md:p-5 rounded-2xl border border-outline-variant/30 shadow-xs space-y-3">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+        <div className="flex flex-wrap items-center gap-3">
           {/* Search bar */}
-          <div className="md:col-span-4" style={{ position: "relative" }}>
+          <div className="w-full lg:flex-1 lg:min-w-[220px]" style={{ position: "relative" }}>
             <span style={{
               position: "absolute",
               left: "12px",
@@ -1037,23 +1081,23 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
           </div>
 
           {/* Filter 1: Type */}
-          <div className="md:col-span-2">
+          <div className="w-full sm:w-auto sm:min-w-[135px] max-w-full">
             <select
               value={docFilter}
               onChange={(e) => setDocFilter(e.target.value)}
               className="w-full py-2 px-3 bg-surface-container-low rounded-xl text-xs md:text-sm text-on-surface border-0 ring-1 ring-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-primary"
             >
               <option value="ALL">{isVi ? "Loại: Tất cả" : "Type: All"}</option>
-              {isLegalAllowed && <option value="PDF">{isVi ? "Hợp đồng pháp lý (PDF)" : "CUAD Contracts (PDF)"}</option>}
-              <option value="Sheets">{isVi ? "Dữ liệu doanh nghiệp (XLSX)" : "CRM/ERP Data (XLSX)"}</option>
-              <option value="SOP">{isVi ? "Quy trình nội bộ (DOCX)" : "SOP Procedures (DOCX)"}</option>
-              {isLegalAllowed && <option value="NDA">{isVi ? "Thỏa thuận bảo mật (NDA)" : "NDA Agreements"}</option>}
-              <option value="JSON">{isVi ? "Dữ liệu JSON Graph" : "JSON Graph Data"}</option>
+              {isLegalAllowed && <option value="PDF">{isVi ? "Hợp đồng pháp lý" : "CUAD Contracts (PDF)"}</option>}
+              <option value="Sheets">{isVi ? "Dữ liệu doanh nghiệp" : "CRM/ERP Data (XLSX)"}</option>
+              <option value="SOP">{isVi ? "Quy trình nội bộ" : "SOP Procedures (DOCX)"}</option>
+              {isLegalAllowed && <option value="NDA">{isVi ? "Thỏa thuận bảo mật" : "NDA Agreements"}</option>}
+              <option value="JSON">{isVi ? "Dữ liệu đồ thị" : "JSON Graph Data"}</option>
             </select>
           </div>
 
           {/* Filter 2: Dept (Exact 5 Canonical Departments, 'ALL' is filter-only) */}
-          <div className="md:col-span-2">
+          <div className="w-full sm:w-auto sm:min-w-[165px] max-w-full">
             <select
               value={deptFilter}
               onChange={(e) => setDeptFilter(e.target.value)}
@@ -1062,14 +1106,31 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
               <option value="ALL">{isVi ? "Phòng ban: Tất cả" : "Dept: All"}</option>
               {visibleDepartments.map((d) => (
                 <option key={d.key} value={d.filterValue}>
-                  {isVi ? d.displayName : d.shortName}
+                  {isVi ? d.displayName : d.displayNameEn}
                 </option>
               ))}
             </select>
           </div>
 
-          {/* Filter 3: Sắp xếp & Lọc tài liệu mới */}
-          <div className="md:col-span-2 min-w-0">
+          {/* Filter 3: Trạng thái (Status) */}
+          <div className="w-full sm:w-auto sm:min-w-[165px] max-w-full">
+            <select
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="w-full py-2 px-3 bg-surface-container-low rounded-xl text-xs md:text-sm text-on-surface border-0 ring-1 ring-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-primary font-medium"
+            >
+              <option value="ALL">{isVi ? "Trạng thái: Tất cả" : "Status: All"}</option>
+              <option value="INDEXED">{isVi ? `Đã lập chỉ mục (${summary.indexed_documents || 0})` : `Indexed (${summary.indexed_documents || 0})`}</option>
+              <option value="PENDING">{isVi ? `Đang xử lý / Chờ (${summary.pending_documents || 0})` : `Pending (${summary.pending_documents || 0})`}</option>
+              <option value="FAILED">{isVi ? `Thất bại (${summary.failed_documents || 0})` : `Failed (${summary.failed_documents || 0})`}</option>
+            </select>
+          </div>
+
+          {/* Filter 4: Sắp xếp & Lọc tài liệu mới */}
+          <div className="w-full sm:w-auto sm:min-w-[180px] max-w-full">
             <select
               value={filterNewest}
               onChange={(e) => {
@@ -1086,27 +1147,25 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
           </div>
 
           {/* View Mode Toggle & Reset */}
-          <div className="md:col-span-2 flex items-center justify-end gap-2 shrink-0">
+          <div className="flex items-center justify-end gap-2 shrink-0 ml-auto">
             <div className="bg-surface-container-low p-1 rounded-xl flex items-center border border-outline-variant/30">
               <button
                 onClick={() => setViewMode("grid")}
-                className={`p-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all ${
-                  viewMode === "grid" ? "bg-surface-container-lowest text-primary shadow-xs" : "text-on-surface-variant hover:text-on-surface"
-                }`}
-                title="Grid Cards"
+                className={`p-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all ${viewMode === "grid" ? "bg-surface-container-lowest text-primary shadow-xs" : "text-on-surface-variant hover:text-on-surface"
+                  }`}
+                title={isVi ? "Dạng lưới" : "Grid Cards"}
               >
                 <Icon name="fa-solid fa-grip" size={15} />
-                <span className="hidden sm:inline">Grid</span>
+                <span className="hidden sm:inline">{isVi ? "Lưới" : "Grid"}</span>
               </button>
               <button
                 onClick={() => setViewMode("table")}
-                className={`p-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all ${
-                  viewMode === "table" ? "bg-surface-container-lowest text-primary shadow-xs" : "text-on-surface-variant hover:text-on-surface"
-                }`}
-                title="Table List"
+                className={`p-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all ${viewMode === "table" ? "bg-surface-container-lowest text-primary shadow-xs" : "text-on-surface-variant hover:text-on-surface"
+                  }`}
+                title={isVi ? "Dạng bảng" : "Table List"}
               >
                 <Icon name="fa-solid fa-list" size={15} />
-                <span className="hidden sm:inline">Table</span>
+                <span className="hidden sm:inline">{isVi ? "Bảng" : "Table"}</span>
               </button>
             </div>
 
@@ -1133,16 +1192,36 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
               setFilterNewest("ALL");
               setDocFilter("ALL");
               setDeptFilter("ALL");
+              setStatusFilter("ALL");
               setCurrentPage(1);
             }}
-            className={`px-3 py-1 rounded-full text-xs font-semibold transition-all flex items-center gap-1.5 ${
-              filterNewest === "ALL" && docFilter === "ALL" && deptFilter === "ALL"
-                ? "bg-primary text-white shadow-xs"
-                : "bg-surface-container-low text-on-surface hover:bg-surface-container border border-outline-variant/30"
-            }`}
+            className={`px-3 py-1 rounded-full text-xs font-semibold transition-all flex items-center gap-1.5 ${filterNewest === "ALL" && docFilter === "ALL" && deptFilter === "ALL" && statusFilter === "ALL"
+              ? "bg-primary text-white shadow-xs"
+              : "bg-surface-container-low text-on-surface hover:bg-surface-container border border-outline-variant/30"
+              }`}
           >
             <span>{isVi ? "Tất cả tài liệu" : "All Documents"}</span>
             <span className="text-[10px] opacity-80 font-mono">({summary.total_items || totalCount})</span>
+          </button>
+
+          {/* Chip: Đang xử lý / Chờ (Pending) */}
+          <button
+            onClick={() => {
+              setStatusFilter(statusFilter === "PENDING" ? "ALL" : "PENDING");
+              setCurrentPage(1);
+            }}
+            className={`px-3 py-1 rounded-full text-xs font-semibold transition-all flex items-center gap-1.5 ${statusFilter === "PENDING"
+              ? "bg-amber-600 text-white shadow-xs ring-2 ring-amber-400/40"
+              : "bg-amber-50 text-amber-800 border border-amber-300 hover:bg-amber-100"
+              }`}
+            title={isVi ? "Chỉ hiển thị các file đang xử lý / chờ (Pending)" : "Show only pending / processing files"}
+          >
+            <Icon name="fa-solid fa-hourglass-half text-[11px]" size={11} />
+            <span>{isVi ? "Đang xử lý / Chờ" : "Pending"}</span>
+            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${statusFilter === "PENDING" ? "bg-white/20 text-white" : "bg-amber-200/80 text-amber-900"
+              }`}>
+              {summary.pending_documents || 0}
+            </span>
           </button>
 
           {/* Chip 2: MỚI THÊM GẦN ĐÂY */}
@@ -1151,18 +1230,16 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
               setFilterNewest(filterNewest === "NEW_ONLY" ? "ALL" : "NEW_ONLY");
               setCurrentPage(1);
             }}
-            className={`px-3 py-1 rounded-full text-xs font-semibold transition-all flex items-center gap-1.5 ${
-              filterNewest === "NEW_ONLY"
-                ? "bg-emerald-600 text-white shadow-xs ring-2 ring-emerald-400/40"
-                : "bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100"
-            }`}
+            className={`px-3 py-1 rounded-full text-xs font-semibold transition-all flex items-center gap-1.5 ${filterNewest === "NEW_ONLY"
+              ? "bg-emerald-600 text-white shadow-xs ring-2 ring-emerald-400/40"
+              : "bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100"
+              }`}
             title={isVi ? "Lọc riêng các tài liệu vừa được nạp từ File Watcher hoặc tải lên gần đây" : "Filter newly added documents from File Watcher"}
           >
             <span className={`w-2 h-2 rounded-full ${filterNewest === "NEW_ONLY" ? "bg-white" : "bg-emerald-500"} animate-pulse`}></span>
             <span>{isVi ? "Mới thêm gần đây" : "Recently Added"}</span>
-            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-              filterNewest === "NEW_ONLY" ? "bg-white/20 text-white" : "bg-emerald-200/80 text-emerald-900"
-            }`}>
+            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${filterNewest === "NEW_ONLY" ? "bg-white/20 text-white" : "bg-emerald-200/80 text-emerald-900"
+              }`}>
               {newDocsCount}
             </span>
           </button>
@@ -1173,11 +1250,10 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
               setFilterNewest(filterNewest === "NEWEST_FIRST" ? "ALL" : "NEWEST_FIRST");
               setCurrentPage(1);
             }}
-            className={`px-3 py-1 rounded-full text-xs font-semibold transition-all flex items-center gap-1.5 ${
-              filterNewest === "NEWEST_FIRST"
-                ? "bg-primary text-white shadow-xs"
-                : "bg-surface-container-low text-on-surface hover:bg-surface-container border border-outline-variant/30"
-            }`}
+            className={`px-3 py-1 rounded-full text-xs font-semibold transition-all flex items-center gap-1.5 ${filterNewest === "NEWEST_FIRST"
+              ? "bg-primary text-white shadow-xs"
+              : "bg-surface-container-low text-on-surface hover:bg-surface-container border border-outline-variant/30"
+              }`}
           >
             <Icon name="fa-solid fa-arrow-down-wide-short text-[11px]" size={11} />
             <span>{isVi ? "Mới nhất trước" : "Newest First"}</span>
@@ -1190,11 +1266,10 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                 setDocFilter(docFilter === "PDF" ? "ALL" : "PDF");
                 setCurrentPage(1);
               }}
-              className={`px-3 py-1 rounded-full text-xs font-semibold transition-all flex items-center gap-1.5 ${
-                docFilter === "PDF"
-                  ? "bg-rose-600 text-white shadow-xs"
-                  : "bg-surface-container-low text-on-surface hover:bg-surface-container border border-outline-variant/30"
-              }`}
+              className={`px-3 py-1 rounded-full text-xs font-semibold transition-all flex items-center gap-1.5 ${docFilter === "PDF"
+                ? "bg-rose-600 text-white shadow-xs"
+                : "bg-surface-container-low text-on-surface hover:bg-surface-container border border-outline-variant/30"
+                }`}
             >
               <Icon name="fa-solid fa-file-pdf text-rose-500 text-[11px]" size={11} />
               <span>CUAD PDF ({summary.cuad_contracts || 0})</span>
@@ -1202,7 +1277,7 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
           )}
 
           {/* Active filter badge if filtering */}
-          {(filterNewest !== "ALL" || docFilter !== "ALL" || deptFilter !== "ALL" || searchQuery) && (
+          {(filterNewest !== "ALL" || docFilter !== "ALL" || deptFilter !== "ALL" || statusFilter !== "ALL" || searchQuery) && (
             <button
               onClick={resetFilters}
               className="ml-auto text-[11px] font-medium text-primary hover:underline flex items-center gap-1"
@@ -1232,12 +1307,6 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
             </span>
             <span className="flex items-center gap-1.5 text-secondary font-semibold">
               <span className="w-2 h-2 rounded-full bg-secondary inline-block"></span> {summary.neo4j_nodes?.toLocaleString()} {isVi ? "Thực thể Neo4j" : "Neo4j Entities"}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] text-outline">
-              {isAdmin ? (isVi ? "Quyền Admin: Full Access & Download" : "Admin Role: Full Access & Download") : (isVi ? "Chính sách C4: Read-Only Preview" : "Policy C4: Read-Only Preview")}
             </span>
           </div>
         </div>
@@ -1304,15 +1373,14 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                 <div
                   key={doc.id}
                   onClick={() => handleOpenDrawer(doc.id)}
-                  className={`cursor-pointer group relative bg-surface-container-lowest p-5 rounded-2xl border transition-all duration-200 flex flex-col justify-between space-y-4 shadow-xs hover:shadow-md hover:-translate-y-0.5 ${
-                    doc.risk === "High"
-                      ? "border-error/40 hover:border-error"
-                      : isSelected
+                  className={`cursor-pointer group relative bg-surface-container-lowest p-5 rounded-2xl border transition-all duration-200 flex flex-col justify-between space-y-4 shadow-xs hover:shadow-md hover:-translate-y-0.5 ${doc.risk === "High"
+                    ? "border-error/40 hover:border-error"
+                    : isSelected
                       ? "border-primary ring-2 ring-primary/20"
                       : (doc.isNew || doc.source === "aegis_local_file_watcher" || doc.statusBadge?.includes("Mới"))
-                      ? "border-emerald-300/80 bg-gradient-to-b from-emerald-50/25 to-surface-container-lowest hover:border-emerald-500 shadow-emerald-500/5"
-                      : "border-outline-variant/30 hover:border-primary"
-                  }`}
+                        ? "border-emerald-300/80 bg-gradient-to-b from-emerald-50/25 to-surface-container-lowest hover:border-emerald-500 shadow-emerald-500/5"
+                        : "border-outline-variant/30 hover:border-primary"
+                    }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className={`w-11 h-11 rounded-xl border flex items-center justify-center shadow-2xs flex-shrink-0 ${iconBoxClass}`}>
@@ -1320,11 +1388,10 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                     </div>
                     {/* Top Right: Risk & Type Badge instead of duplicate Xem chi tiet button */}
                     <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                        doc.risk === "High" ? "bg-rose-50 text-rose-700 border border-rose-200" :
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${doc.risk === "High" ? "bg-rose-50 text-rose-700 border border-rose-200" :
                         doc.risk === "Medium" ? "bg-amber-50 text-amber-700 border border-amber-200" :
-                        "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                      }`}>
+                          "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                        }`}>
                         {doc.riskLabel || (doc.risk === "High" ? (isVi ? "Rủi ro cao" : "High Risk") : doc.risk === "Medium" ? (isVi ? "Cảnh báo" : "Medium Risk") : (isVi ? "An toàn" : "Safe"))}
                       </span>
                       <span className="px-2 py-0.5 rounded-md bg-surface-container text-on-surface-variant font-mono text-[10px] font-semibold border border-outline-variant/20">
@@ -1370,16 +1437,14 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                   <div className="space-y-1.5 bg-surface-container-low p-2.5 rounded-xl border border-outline-variant/20">
                     <div className="flex justify-between items-center text-xs text-on-surface-variant">
                       <span>{isVi ? "Trạng thái:" : "Status:"}</span>
-                      <span className={`font-bold px-2 py-0.5 rounded text-[10px] flex items-center gap-1 ${
-                        doc.status === "INDEXED"
-                          ? "bg-emerald-50 text-emerald-700 border border-emerald-300"
-                          : doc.status === "FAILED"
+                      <span className={`font-bold px-2 py-0.5 rounded text-[10px] flex items-center gap-1 ${doc.status === "INDEXED"
+                        ? "bg-emerald-50 text-emerald-700 border border-emerald-300"
+                        : doc.status === "FAILED"
                           ? "bg-rose-50 text-rose-700 border border-rose-300"
                           : "bg-amber-50 text-amber-700 border border-amber-300"
-                      }`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${
-                          doc.status === "INDEXED" ? "bg-emerald-500" : doc.status === "FAILED" ? "bg-rose-500" : "bg-amber-500 animate-pulse"
-                        }`}></span>
+                        }`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${doc.status === "INDEXED" ? "bg-emerald-500" : doc.status === "FAILED" ? "bg-rose-500" : "bg-amber-500 animate-pulse"
+                          }`}></span>
                         {isVi ? (doc.status === "INDEXED" ? "ĐÃ LẬP CHỈ MỤC" : doc.status === "FAILED" ? "THẤT BẠI" : "CHỜ XỬ LÝ") : doc.status}
                       </span>
                     </div>
@@ -1427,7 +1492,7 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                   <th className="p-3.5">{isVi ? "Mã ID" : "ID"}</th>
                   <th className="p-3.5">{isVi ? "Phòng ban" : "Department"}</th>
                   <th className="p-3.5">{isVi ? "Định dạng" : "Type"}</th>
-                  <th className="p-3.5">{isVi ? "Dung lượng / Chunks" : "Size / Chunks"}</th>
+                  <th className="p-3.5">{isVi ? "Dung lượng / Phân mảnh" : "Size / Chunks"}</th>
                   <th className="p-3.5">{isVi ? "Trạng thái Tri thức" : "Knowledge Status"}</th>
                   <th className="p-3.5">{isVi ? "Rủi ro" : "Risk"}</th>
                   <th className="p-3.5 text-center">{isVi ? "Thao tác" : "Action"}</th>
@@ -1467,13 +1532,12 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                       <tr
                         key={doc.id}
                         onClick={() => handleOpenDrawer(doc.id)}
-                        className={`cursor-pointer border-b border-outline-variant/10 transition-colors ${
-                          isSelected
-                            ? "bg-surface-container-high/60 font-semibold"
-                            : (doc.isNew || doc.source === "aegis_local_file_watcher" || doc.statusBadge?.includes("Mới"))
+                        className={`cursor-pointer border-b border-outline-variant/10 transition-colors ${isSelected
+                          ? "bg-surface-container-high/60 font-semibold"
+                          : (doc.isNew || doc.source === "aegis_local_file_watcher" || doc.statusBadge?.includes("Mới"))
                             ? "bg-emerald-50/30 hover:bg-emerald-50/60"
                             : "hover:bg-surface-container-low"
-                        }`}
+                          }`}
                       >
                         <td className="p-3.5 flex items-center gap-2.5 text-on-surface">
                           <Icon
@@ -1481,12 +1545,12 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                               doc.type === "Sheets"
                                 ? "fa-solid fa-file-excel text-emerald-600"
                                 : doc.type === "NDA"
-                                ? "fa-solid fa-shield-halved text-cyan-700"
-                                : doc.type === "SOP"
-                                ? "fa-solid fa-file-lines text-blue-600"
-                                : doc.type === "JSON"
-                                ? "fa-solid fa-file-code text-cyan-600"
-                                : "fa-solid fa-file-pdf text-rose-600"
+                                  ? "fa-solid fa-shield-halved text-cyan-700"
+                                  : doc.type === "SOP"
+                                    ? "fa-solid fa-file-lines text-blue-600"
+                                    : doc.type === "JSON"
+                                      ? "fa-solid fa-file-code text-cyan-600"
+                                      : "fa-solid fa-file-pdf text-rose-600"
                             }
                             size={16}
                           />
@@ -1514,16 +1578,14 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                         <td className="p-3.5 text-xs text-on-surface-variant">{doc.size} • {doc.chunks}</td>
                         <td className="p-3.5">
                           <div className="flex flex-col gap-1">
-                            <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] uppercase inline-flex items-center gap-1 w-max ${
-                              doc.status === "INDEXED"
-                                ? "bg-emerald-50 text-emerald-700 border border-emerald-300"
-                                : doc.status === "FAILED"
+                            <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] uppercase inline-flex items-center gap-1 w-max ${doc.status === "INDEXED"
+                              ? "bg-emerald-50 text-emerald-700 border border-emerald-300"
+                              : doc.status === "FAILED"
                                 ? "bg-rose-50 text-rose-700 border border-rose-300"
                                 : "bg-amber-50 text-amber-700 border border-amber-300"
-                            }`}>
-                              <span className={`w-1.5 h-1.5 rounded-full ${
-                                doc.status === "INDEXED" ? "bg-emerald-500" : doc.status === "FAILED" ? "bg-rose-500" : "bg-amber-500 animate-pulse"
-                              }`}></span>
+                              }`}>
+                              <span className={`w-1.5 h-1.5 rounded-full ${doc.status === "INDEXED" ? "bg-emerald-500" : doc.status === "FAILED" ? "bg-rose-500" : "bg-amber-500 animate-pulse"
+                                }`}></span>
                               {isVi ? (doc.status === "INDEXED" ? "ĐÃ LẬP CHỈ MỤC" : doc.status === "FAILED" ? "THẤT BẠI" : "CHỜ XỬ LÝ") : doc.status}
                             </span>
                             <div className="text-[10px] text-on-surface-variant flex items-center gap-2">
@@ -1533,9 +1595,8 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                           </div>
                         </td>
                         <td className="p-3.5">
-                          <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] uppercase ${
-                            doc.risk === "High" ? "bg-rose-50 text-rose-700 border border-rose-200" : doc.risk === "Medium" ? "bg-amber-50 text-amber-700 border border-amber-200" : "bg-blue-50 text-blue-700 border border-blue-200"
-                          }`}>
+                          <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] uppercase ${doc.risk === "High" ? "bg-rose-50 text-rose-700 border border-rose-200" : doc.risk === "Medium" ? "bg-amber-50 text-amber-700 border border-amber-200" : "bg-blue-50 text-blue-700 border border-blue-200"
+                            }`}>
                             {doc.riskLabel}
                           </span>
                         </td>
@@ -1583,13 +1644,12 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
           <button
             onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
             disabled={currentPage <= 1}
-            className={`px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/30 transition-colors flex items-center gap-1 ${
-              currentPage <= 1 ? "opacity-40 cursor-not-allowed" : "text-on-surface hover:bg-surface-container"
-            }`}
+            className={`px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/30 transition-colors flex items-center gap-1 ${currentPage <= 1 ? "opacity-40 cursor-not-allowed" : "text-on-surface hover:bg-surface-container"
+              }`}
           >
             <Icon name="fa-solid fa-chevron-left text-[11px]" size={15} /> {isVi ? "Trước" : "Prev"}
           </button>
-          
+
           <span className="px-3 py-1.5 bg-surface-container text-on-surface font-mono rounded-lg">
             {currentPage} / {Math.max(1, Math.ceil(totalCount / pageSize))}
           </span>
@@ -1597,9 +1657,8 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
           <button
             onClick={() => setCurrentPage((p) => Math.min(Math.max(1, Math.ceil(totalCount / pageSize)), p + 1))}
             disabled={currentPage >= Math.ceil(totalCount / pageSize)}
-            className={`px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/30 transition-colors flex items-center gap-1 ${
-              currentPage >= Math.ceil(totalCount / pageSize) ? "opacity-40 cursor-not-allowed" : "text-on-surface hover:bg-surface-container"
-            }`}
+            className={`px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/30 transition-colors flex items-center gap-1 ${currentPage >= Math.ceil(totalCount / pageSize) ? "opacity-40 cursor-not-allowed" : "text-on-surface hover:bg-surface-container"
+              }`}
           >
             {isVi ? "Sau" : "Next"} <Icon name="fa-solid fa-chevron-right text-[11px]" size={15} />
           </button>
@@ -1619,9 +1678,8 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
 
           {/* Drawer Panel (Responsive Desktop Width or Fullscreen) */}
           <div
-            className={`relative z-10 bg-surface-container-lowest shadow-2xl flex flex-col h-full border-l border-outline-variant/40 transition-all duration-300 animate-slideLeft ${
-              isDrawerFullscreen ? "w-full" : "w-full lg:w-[86vw] xl:w-[82vw] 2xl:w-[78vw] max-w-[1440px]"
-            }`}
+            className={`relative z-10 bg-surface-container-lowest shadow-2xl flex flex-col h-full border-l border-outline-variant/40 transition-all duration-300 animate-slideLeft ${isDrawerFullscreen ? "w-full" : "w-full lg:w-[86vw] xl:w-[82vw] 2xl:w-[78vw] max-w-[1440px]"
+              }`}
           >
             {/* Drawer Header Bar */}
             <div className="bg-surface-container-low px-6 py-4 flex flex-wrap items-center justify-between gap-4 border-b border-surface-container">
@@ -1629,9 +1687,8 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                 const docTitle = formatDocTitle(activeDoc.name);
                 return (
                   <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                    <div className={`w-11 h-11 rounded-xl flex items-center justify-center border shadow-xs flex-shrink-0 ${
-                      activeDoc.type === "Sheets" ? "bg-emerald-50 text-emerald-600 border-emerald-200" : activeDoc.type === "NDA" ? "bg-cyan-50 text-cyan-700 border-cyan-200" : activeDoc.type === "SOP" ? "bg-blue-50 text-primary border-blue-200" : "bg-rose-50 text-rose-600 border-rose-200"
-                    }`}>
+                    <div className={`w-11 h-11 rounded-xl flex items-center justify-center border shadow-xs flex-shrink-0 ${activeDoc.type === "Sheets" ? "bg-emerald-50 text-emerald-600 border-emerald-200" : activeDoc.type === "NDA" ? "bg-cyan-50 text-cyan-700 border-cyan-200" : activeDoc.type === "SOP" ? "bg-blue-50 text-primary border-blue-200" : "bg-rose-50 text-rose-600 border-rose-200"
+                      }`}>
                       <Icon name={activeDoc.icon || (activeDoc.type === "Sheets" ? "fa-solid fa-file-excel" : activeDoc.type === "NDA" ? "fa-solid fa-file-contract" : "fa-solid fa-file-pdf")} size={20} />
                     </div>
                     <div className="min-w-0 flex-1">
@@ -1661,11 +1718,10 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
               <div className="flex items-center gap-2 flex-shrink-0">
                 <button
                   onClick={() => setIsDrawerFullscreen(!isDrawerFullscreen)}
-                  className={`p-2 rounded-xl transition-colors cursor-pointer ${
-                    isDrawerFullscreen
-                      ? "bg-primary-fixed text-primary font-bold shadow-xs"
-                      : "bg-surface-container hover:bg-surface-container-high text-on-surface"
-                  }`}
+                  className={`p-2 rounded-xl transition-colors cursor-pointer ${isDrawerFullscreen
+                    ? "bg-primary-fixed text-primary font-bold shadow-xs"
+                    : "bg-surface-container hover:bg-surface-container-high text-on-surface"
+                    }`}
                   title={isDrawerFullscreen ? (isVi ? "Thu nhỏ cửa sổ" : "Exit Fullscreen") : (isVi ? "Toàn màn hình" : "Fullscreen")}
                 >
                   <Icon name={isDrawerFullscreen ? "fa-solid fa-compress" : "fa-solid fa-expand"} size={15} />
@@ -1691,11 +1747,10 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                     <button
                       type="button"
                       onClick={() => setPreviewTab("original")}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-                        previewTab === "original"
-                          ? "bg-primary text-white shadow-xs"
-                          : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
-                      }`}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${previewTab === "original"
+                        ? "bg-primary text-white shadow-xs"
+                        : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
+                        }`}
                       title={isVi ? "Xem văn bản gốc trực quan" : "View original document layout"}
                     >
                       <Icon name="fa-regular fa-file-lines text-[13px]" size={14} />
@@ -1704,19 +1759,17 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                     <button
                       type="button"
                       onClick={() => setPreviewTab("chunks")}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-                        previewTab === "chunks"
-                          ? "bg-primary text-white shadow-xs"
-                          : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
-                      }`}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${previewTab === "chunks"
+                        ? "bg-primary text-white shadow-xs"
+                        : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
+                        }`}
                       title={isVi ? "Xem phân mảnh Vector & Graph" : "View Vector Chunks"}
                     >
                       <Icon name="fa-solid fa-layer-group text-[13px]" size={14} />
                       <span>{isVi ? "Phân mảnh AI" : "AI Chunks"}</span>
                       {activeDocDetail?.chunks_list?.length > 0 && (
-                        <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                          previewTab === "chunks" ? "bg-white/20 text-white" : "bg-primary/10 text-primary"
-                        }`}>
+                        <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${previewTab === "chunks" ? "bg-white/20 text-white" : "bg-primary/10 text-primary"
+                          }`}>
                           {activeDocDetail.chunks_list.length}
                         </span>
                       )}
@@ -1848,9 +1901,8 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
 
                             <div
                               ref={docxContainerRef}
-                              className={`bg-white text-slate-900 shadow-xl rounded-lg p-6 md:p-12 max-w-4xl w-full min-h-[750px] border border-slate-200 docx-preview-sheet ${
-                                rawError ? "hidden" : "block"
-                              }`}
+                              className={`bg-white text-slate-900 shadow-xl rounded-lg p-6 md:p-12 max-w-4xl w-full min-h-[750px] border border-slate-200 docx-preview-sheet ${rawError ? "hidden" : "block"
+                                }`}
                               style={{
                                 transform: previewZoom !== 100 ? `scale(${previewZoom / 100})` : 'none',
                                 transformOrigin: 'top center',
@@ -2078,16 +2130,14 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                     </div>
                     <div className="flex justify-between py-1 border-b border-surface-container gap-2">
                       <span className="text-on-surface-variant flex-shrink-0">{isVi ? "Trạng thái:" : "Status:"}</span>
-                      <span className={`font-bold px-2 py-0.5 rounded text-[11px] inline-flex items-center gap-1 ${
-                        activeDoc.status === "INDEXED"
-                          ? "bg-emerald-50 text-emerald-700 border border-emerald-300"
-                          : activeDoc.status === "FAILED"
+                      <span className={`font-bold px-2 py-0.5 rounded text-[11px] inline-flex items-center gap-1 ${activeDoc.status === "INDEXED"
+                        ? "bg-emerald-50 text-emerald-700 border border-emerald-300"
+                        : activeDoc.status === "FAILED"
                           ? "bg-rose-50 text-rose-700 border border-rose-300"
                           : "bg-amber-50 text-amber-700 border border-amber-300"
-                      }`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${
-                          activeDoc.status === "INDEXED" ? "bg-emerald-500" : activeDoc.status === "FAILED" ? "bg-rose-500" : "bg-amber-500 animate-pulse"
-                        }`}></span>
+                        }`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${activeDoc.status === "INDEXED" ? "bg-emerald-500" : activeDoc.status === "FAILED" ? "bg-rose-500" : "bg-amber-500 animate-pulse"
+                          }`}></span>
                         {isVi ? (activeDoc.status === "INDEXED" ? "Đã lập chỉ mục" : activeDoc.status === "FAILED" ? "Thất bại" : "Chờ xử lý") : (activeDoc.status || "INDEXED")}
                       </span>
                     </div>
@@ -2146,15 +2196,13 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                       <div className="space-y-2">
                         {activeDoc.neo4jRel?.map((rel, idx) => (
                           <div key={idx} className="flex items-center gap-2 text-xs flex-wrap">
-                            <span className={`font-mono text-[10.5px] font-bold px-2 py-0.5 rounded ${
-                              rel.isRisk ? "bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300" : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                            }`}>
+                            <span className={`font-mono text-[10.5px] font-bold px-2 py-0.5 rounded ${rel.isRisk ? "bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300" : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                              }`}>
                               [{rel.rel}]
                             </span>
                             <Icon name="fa-solid fa-arrow-right text-[10px] text-outline shrink-0" size={10} />
-                            <span className={`font-semibold px-2 py-0.5 rounded break-all ${
-                              rel.isRisk ? "bg-rose-50 text-rose-900 border border-rose-200" : "bg-cyan-50 text-cyan-900 border border-cyan-200"
-                            }`}>
+                            <span className={`font-semibold px-2 py-0.5 rounded break-all ${rel.isRisk ? "bg-rose-50 text-rose-900 border border-rose-200" : "bg-cyan-50 text-cyan-900 border border-cyan-200"
+                              }`}>
                               {rel.to}
                             </span>
                           </div>
@@ -2180,9 +2228,8 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                           className="flex items-center justify-between p-2 bg-surface-container-low rounded-lg border border-outline-variant/10 text-xs"
                         >
                           <span className="text-outline font-semibold uppercase text-[11px]">{ent.key}</span>
-                          <span className={`font-mono font-bold ${
-                            ent.type === "risk" ? "text-error" : ent.type === "financial" ? "text-primary" : "text-on-surface"
-                          }`}>
+                          <span className={`font-mono font-bold ${ent.type === "risk" ? "text-error" : ent.type === "financial" ? "text-primary" : "text-on-surface"
+                            }`}>
                             {ent.val}
                           </span>
                         </div>
@@ -2208,11 +2255,10 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                   <div className="space-y-2">
                     <button
                       onClick={handleVerifyCurrentDoc}
-                      className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold shadow transition-all flex items-center justify-center gap-2 ${
-                        isDocVerified
-                          ? "bg-emerald-600 text-white hover:bg-emerald-700"
-                          : "bg-primary text-on-primary hover:bg-blue-700"
-                      }`}
+                      className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold shadow transition-all flex items-center justify-center gap-2 ${isDocVerified
+                        ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                        : "bg-primary text-on-primary hover:bg-blue-700"
+                        }`}
                     >
                       <Icon name={isDocVerified ? "fa-solid fa-check" : "fa-solid fa-shield-check"} size={14} />
                       <span>
@@ -2224,17 +2270,15 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
 
                     <button
                       onClick={handleDownloadDoc}
-                      className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-2 ${
-                        isAdmin
-                          ? "bg-surface-container-high text-on-surface hover:bg-surface-container border-outline-variant/40"
-                          : "bg-surface-container-low text-outline border-outline-variant/20 cursor-not-allowed opacity-75"
-                      }`}
+                      className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-2 ${isAdmin
+                        ? "bg-surface-container-high text-on-surface hover:bg-surface-container border-outline-variant/40"
+                        : "bg-surface-container-low text-outline border-outline-variant/20 cursor-not-allowed opacity-75"
+                        }`}
                     >
                       <Icon name="fa-solid fa-cloud-arrow-down text-[15px]" size={15} />
                       <span>{isVi ? "Tải xuống tài liệu gốc" : "Download Raw Document"}</span>
-                      <span className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold ${
-                        isAdmin ? "bg-primary/10 text-primary" : "bg-outline-variant/40 text-outline"
-                      }`}>
+                      <span className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold ${isAdmin ? "bg-primary/10 text-primary" : "bg-outline-variant/40 text-outline"
+                        }`}>
                         {isAdmin ? (isVi ? "Admin Đã xác thực" : "Admin Verified") : (isVi ? "Chỉ Admin" : "Admin Only")}
                       </span>
                     </button>
@@ -2392,11 +2436,10 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                   {isVi ? "Tệp tài liệu (.pdf, .docx, .xlsx, .csv, .txt)" : "Document File (.pdf, .docx, .xlsx, .csv, .txt)"}
                 </label>
                 <div
-                  className={`border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition-all ${
-                    uploadFile
-                      ? "border-primary bg-primary/5"
-                      : "border-outline-variant/60 hover:border-primary hover:bg-surface-container-low"
-                  }`}
+                  className={`border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition-all ${uploadFile
+                    ? "border-primary bg-primary/5"
+                    : "border-outline-variant/60 hover:border-primary hover:bg-surface-container-low"
+                    }`}
                   onClick={() => document.getElementById("file-upload-input")?.click()}
                 >
                   <input
@@ -2474,9 +2517,8 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                 <button
                   type="submit"
                   disabled={!uploadFile || isUploading}
-                  className={`px-5 py-2.5 rounded-xl text-xs font-bold text-on-primary bg-primary shadow transition-all flex items-center gap-2 ${
-                    !uploadFile || isUploading ? "opacity-60 cursor-not-allowed" : "hover:bg-blue-700 cursor-pointer"
-                  }`}
+                  className={`px-5 py-2.5 rounded-xl text-xs font-bold text-on-primary bg-primary shadow transition-all flex items-center gap-2 ${!uploadFile || isUploading ? "opacity-60 cursor-not-allowed" : "hover:bg-blue-700 cursor-pointer"
+                    }`}
                   style={{ backgroundColor: "#2563eb", color: "#ffffff" }}
                 >
                   {isUploading ? (
@@ -2546,13 +2588,12 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                       className="p-4 rounded-xl border border-outline-variant/30 bg-surface-container-low/60 hover:bg-surface-container transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div className="flex items-center gap-3">
-                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs ${
-                          item.file_type === "PDF"
-                            ? "bg-red-500/10 text-red-600"
-                            : item.file_type === "CSV"
+                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs ${item.file_type === "PDF"
+                          ? "bg-red-500/10 text-red-600"
+                          : item.file_type === "CSV"
                             ? "bg-emerald-500/10 text-emerald-600"
                             : "bg-blue-500/10 text-blue-600"
-                        }`}>
+                          }`}>
                           {item.file_type}
                         </div>
                         <div>
@@ -2745,11 +2786,10 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                   {isVi ? "Chọn tệp tài liệu mới để ghi đè" : "Select Replacement File"}
                 </label>
                 <div
-                  className={`border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition-all ${
-                    replaceFile
-                      ? "border-primary bg-primary/5"
-                      : "border-outline-variant/60 hover:border-primary hover:bg-surface-container-low"
-                  }`}
+                  className={`border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition-all ${replaceFile
+                    ? "border-primary bg-primary/5"
+                    : "border-outline-variant/60 hover:border-primary hover:bg-surface-container-low"
+                    }`}
                   onClick={() => document.getElementById("file-replace-input")?.click()}
                 >
                   <input

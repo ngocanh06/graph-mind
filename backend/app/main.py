@@ -239,7 +239,7 @@ app = FastAPI(
 @app.exception_handler(ConcurrentLoginException)
 async def concurrent_login_exception_handler(request: Request, exc: ConcurrentLoginException):
     detail_msg = "Tài khoản của bạn vừa được đăng nhập ở một thiết bị hoặc trình duyệt khác. Phiên làm việc này đã kết thúc."
-    return JSONResponse(
+    resp = JSONResponse(
         status_code=401,
         content={
             "detail": detail_msg,
@@ -247,6 +247,39 @@ async def concurrent_login_exception_handler(request: Request, exc: ConcurrentLo
             "message": detail_msg,
         },
     )
+    resp.delete_cookie(key="aegis_access_token", path="/", samesite="lax")
+    return resp
+
+
+class HttpOnlyCookieAuthMiddleware:
+    """
+    Injects `Authorization: Bearer <token>` from the HttpOnly `aegis_access_token` cookie
+    when no explicit Authorization header is provided. Keeps full backward compatibility
+    with Bearer header clients (API tools, tests, workstation agents) while protecting
+    browser sessions against XSS token theft.
+    """
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http":
+            headers = list(scope.get("headers") or [])
+            has_auth = any(k.lower() == b"authorization" for k, _ in headers)
+            if not has_auth:
+                cookie_header = ""
+                for k, v in headers:
+                    if k.lower() == b"cookie":
+                        cookie_header = v.decode("latin-1", errors="ignore")
+                        break
+                if cookie_header:
+                    for part in cookie_header.split(";"):
+                        name, sep, val = part.strip().partition("=")
+                        if sep and name == "aegis_access_token" and val:
+                            headers.append((b"authorization", f"Bearer {val}".encode("latin-1")))
+                            scope = {**scope, "headers": headers}
+                            break
+        await self.app(scope, receive, send)
+
 
 _cors_origins_env = os.getenv(
     "CORS_ORIGINS",
@@ -254,6 +287,7 @@ _cors_origins_env = os.getenv(
 )
 _allowed_origins = [o.strip() for o in _cors_origins_env.split(",") if o.strip()] or ["http://localhost:5173"]
 
+app.add_middleware(HttpOnlyCookieAuthMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_allowed_origins,
@@ -1977,6 +2011,7 @@ def get_repository_documents(
     search: Optional[str] = Query(default=""),
     doc_type: Optional[str] = Query(default="ALL"),
     dept: Optional[str] = Query(default="ALL"),
+    status: Optional[str] = Query(default="ALL"),
     sort_by: Optional[str] = Query(default="default"),
     new_only: Optional[bool] = Query(default=False),
     limit: int = Query(default=16, ge=1, le=200),
@@ -2275,6 +2310,7 @@ def get_repository_documents(
     search_str = search if isinstance(search, str) else ""
     doc_type_val = doc_type if isinstance(doc_type, str) else "ALL"
     dept_val = dept if isinstance(dept, str) else "ALL"
+    status_val = status if isinstance(status, str) else "ALL"
     sort_by_val = sort_by if isinstance(sort_by, str) else "default"
     new_only_val = new_only if isinstance(new_only, bool) else False
     limit_val = limit if isinstance(limit, int) else 16
@@ -2286,8 +2322,14 @@ def get_repository_documents(
         q = search_str.strip().lower()
         filtered = [
             it for it in filtered
-            if q in it["name"].lower() or q in it["id"].lower() or q in it["category"].lower() or q in it.get("raw_id", "").lower() or q in it["storage_path"].lower()
+            if q in (it.get("name") or "").lower() or q in (it.get("id") or "").lower() or q in (it.get("category") or "").lower() or q in (it.get("raw_id") or "").lower() or q in (it.get("storage_path") or "").lower()
         ]
+    if status_val and status_val.upper() != "ALL":
+        target_s = status_val.upper()
+        if target_s in ("FAILED", "REINDEX_REQUIRED"):
+            filtered = [it for it in filtered if it.get("status") in ("REINDEX_REQUIRED", "FAILED")]
+        else:
+            filtered = [it for it in filtered if (it.get("status") or "").upper() == target_s]
     if doc_type_val and doc_type_val != "ALL":
         target_t = doc_type_val.upper()
         if target_t in ("CSV", "SHEETS", "XLSX"):

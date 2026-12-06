@@ -9,14 +9,17 @@ import uuid
 import time
 from datetime import datetime, timezone
 from typing import Optional, Dict, Tuple
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import MultipleResultsFound
 from sqlalchemy.ext.asyncio import AsyncSession
 
 try:
-    from app.core.security import create_access_token, decode_access_token, verify_password
+    from app.core.security import (
+        create_access_token, decode_access_token, verify_password, get_password_hash,
+        set_auth_cookie, clear_auth_cookie,
+    )
     from app.db.postgres.database import get_db
     from app.db.postgres.models.user import User
     from app.schemas.auth import LoginRequest, TokenResponse, UserOut
@@ -27,7 +30,10 @@ try:
         ConcurrentLoginException, clear_active_session, assert_jti_active
     )
 except ImportError:
-    from core.security import create_access_token, decode_access_token, verify_password
+    from core.security import (
+        create_access_token, decode_access_token, verify_password, get_password_hash,
+        set_auth_cookie, clear_auth_cookie,
+    )
     from db.postgres.database import get_db
     from db.postgres.models.user import User
     from schemas.auth import LoginRequest, TokenResponse, UserOut
@@ -63,6 +69,7 @@ def resolve_user_role(username: str, email: str, is_superuser: bool) -> str:
 @router.post("/login", response_model=TokenResponse)
 async def login(
     request: Request,
+    response: Response,
     payload: LoginRequest,
     db: AsyncSession = Depends(get_db),
 ):
@@ -183,6 +190,8 @@ async def login(
                      resource_type="user", resource_id=str(user.user_id),
                      detail=f"email={user.email} role={role}")
 
+    set_auth_cookie(response, access_token, request=request)
+
     return TokenResponse(
         access_token=access_token,
         token_type="bearer",
@@ -248,6 +257,7 @@ async def get_current_user(
 
 @router.post("/logout")
 async def logout(
+    response: Response,
     auth_header: Optional[HTTPAuthorizationCredentials] = Depends(security_bearer),
     db: AsyncSession = Depends(get_db),
 ):
@@ -260,4 +270,96 @@ async def logout(
                 await clear_active_session(db, uid)
         except Exception:
             pass
+    clear_auth_cookie(response)
     return {"success": True, "message": "Đã đăng xuất thành công."}
+
+
+from pydantic import BaseModel, Field, field_validator
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1)
+    new_password: str = Field(..., min_length=1)
+
+    @field_validator("new_password")
+    @classmethod
+    def password_policy(cls, v: str) -> str:
+        from app.schemas.forgot_password import _PWD_RE
+        if not _PWD_RE.match(v):
+            raise ValueError(
+                "Mật khẩu phải có ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt"
+            )
+        return v
+
+
+@router.post("/change-password")
+async def change_password(
+    request: Request,
+    body: ChangePasswordRequest,
+    auth_header: Optional[HTTPAuthorizationCredentials] = Depends(security_bearer),
+    db: AsyncSession = Depends(get_db),
+):
+    """Đổi mật khẩu cho tài khoản đang đăng nhập (xác thực qua JWT + mật khẩu hiện tại)."""
+    if not auth_header or not auth_header.credentials:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Vui lòng đăng nhập để đổi mật khẩu.",
+        )
+
+    payload = decode_access_token(auth_header.credentials)
+    if not payload or "sub" not in payload:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
+        )
+
+    try:
+        user_uuid = uuid.UUID(payload["sub"])
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="User ID không hợp lệ.")
+
+    stmt = select(User).where(User.user_id == user_uuid)
+    result = await db.execute(stmt)
+    user = result.scalar_one_or_none()
+
+    if not user or user.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy tài khoản.")
+
+    if not user.is_active or getattr(user, "status", "active") == "locked":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Tài khoản đã bị khóa.")
+
+    token_jti = payload.get("jti")
+    if token_jti:
+        await ensure_sessions_table(db)
+        stored_jti = await get_active_jti(db, user_uuid)
+        assert_jti_active(stored_jti, token_jti)
+
+    if not verify_password(body.current_password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Mật khẩu hiện tại không chính xác.",
+        )
+
+    if body.current_password == body.new_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Mật khẩu mới phải khác mật khẩu hiện tại.",
+        )
+
+    user.password_hash = get_password_hash(body.new_password)
+
+    try:
+        client_ip = request.client.host if request.client else "unknown"
+        await log_action(
+            db,
+            action="CHANGE_PASSWORD",
+            actor_id=user.user_id,
+            resource_type="user",
+            resource_id=str(user.user_id),
+            detail=f"Đổi mật khẩu tài khoản thành công — email={user.email}, ip={client_ip}",
+        )
+    except Exception:
+        pass
+    await db.commit()
+
+    return {"success": True, "message": "Đổi mật khẩu thành công."}

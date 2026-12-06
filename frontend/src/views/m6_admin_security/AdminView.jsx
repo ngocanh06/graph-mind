@@ -39,6 +39,20 @@ const ACTION_VARIANT = {
 
 
 
+const SYSTEM_USER_LABELS = {
+  "Administrator": { vi: "Quản trị viên", en: "Administrator" },
+  "Executive (Lãnh đạo)": { vi: "Lãnh đạo", en: "Executive" },
+  "Manager (Quản lý)": { vi: "Quản lý", en: "Manager" },
+  "Operations (Nhân viên nghiệp vụ)": { vi: "Nhân viên nghiệp vụ", en: "Operations" },
+};
+
+function formatUserDisplayName(u, isVi) {
+  const raw = u?.full_name || u?.username || "—";
+  const mapped = SYSTEM_USER_LABELS[raw];
+  if (mapped) return isVi ? mapped.vi : mapped.en;
+  return raw;
+}
+
 function ForbiddenBanner({ message, title = "Truy cập bị từ chối" }) {
   return (
     <Alert variant="danger" title={title}>
@@ -85,6 +99,8 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(null);
   const [addForm, setAddForm] = useState({ email: "", password: "", full_name: "", role: "standard", department_code: "SALES" });
   const [resetPwd, setResetPwd] = useState("");
+  const [resetPwdConfirm, setResetPwdConfirm] = useState("");
+  const [resetPwdError, setResetPwdError] = useState("");
 
   const [auditLogs, setAuditLogs] = useState([]);
   const [auditTotal, setAuditTotal] = useState(0);
@@ -102,10 +118,10 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
   const loadLlmops = useCallback(async () => {
     setLlmopsLoading(true);
     try {
-      const token = typeof localStorage !== "undefined" ? localStorage.getItem("aegis_token") : null;
-      const apiOrigin = ((typeof import.meta !== "undefined" && import.meta.env?.VITE_API_BASE) || "http://127.0.0.1:5000").replace(/\/+$/, "");
+      const defaultHost = typeof window !== "undefined" && window.location?.hostname ? window.location.hostname : "127.0.0.1";
+      const apiOrigin = ((typeof import.meta !== "undefined" && import.meta.env?.VITE_API_BASE) || `http://${defaultHost}:5000`).replace(/\/+$/, "");
       const res = await fetch(`${apiOrigin}/api/llmops`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: "include",
       });
       if (res.ok) {
         const json = await res.json();
@@ -299,12 +315,28 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
   }, [users, statusFilter]);
 
   const handleResetPwd = async () => {
+    setResetPwdError("");
+    const pwdPolicy = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z\d]).{8,}$/;
+    if (!pwdPolicy.test(resetPwd)) {
+      setResetPwdError("Mật khẩu phải có ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.");
+      return;
+    }
+    if (resetPwd !== resetPwdConfirm) {
+      setResetPwdError("Xác nhận mật khẩu mới không khớp.");
+      return;
+    }
     try {
       await resetAdminUserPassword(showResetModal.user_id, resetPwd);
-      showToast("Đã đặt lại mật khẩu");
+      showToast("Đã đặt lại mật khẩu thành công");
       setShowResetModal(null);
       setResetPwd("");
-    } catch (e) { showToast(errorText(e), "err"); }
+      setResetPwdConfirm("");
+      setResetPwdError("");
+    } catch (e) {
+      const msg = errorText(e).replace(/^Value error,\s*/i, "");
+      setResetPwdError(msg);
+      showToast(msg, "err");
+    }
   };
 
   const handleDelete = async () => {
@@ -380,14 +412,14 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
                   color: "var(--text-1)", fontSize: 13
                 }}
               >
-                {ROLE_OPTIONS.map(({ value, label }) => (
-                  <option key={value} value={value}>{label}</option>
+                {ROLE_OPTIONS.map(({ value, label, labelEn }) => (
+                  <option key={value} value={value}>{isVi ? label : (labelEn || label)}</option>
                 ))}
               </select>
             </div>
             <div style={{ marginBottom: 20 }}>
               <label style={{ fontSize: 12, fontWeight: 600, color: "var(--text-3)", display: "block", marginBottom: 5 }}>
-                Phòng ban (Department)
+                {isVi ? "Phòng ban" : "Department"}
               </label>
               <select
                 value={addForm.department_code || "SALES"}
@@ -398,8 +430,8 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
                   color: "var(--text-1)", fontSize: 13
                 }}
               >
-                {DEPARTMENT_OPTIONS.map(({ value, label }) => (
-                  <option key={value} value={value}>{label}</option>
+                {DEPARTMENT_OPTIONS.map(({ value, label, labelEn }) => (
+                  <option key={value} value={value}>{isVi ? label : (labelEn || label)}</option>
                 ))}
               </select>
             </div>
@@ -411,12 +443,22 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
         )}
 
         {showResetModal && (
-          <Modal title={`Đặt lại mật khẩu — ${showResetModal.email}`} onClose={() => setShowResetModal(null)}>
-            <div style={{ marginBottom: 20 }}>
-              <label style={{ fontSize: 12, fontWeight: 600, color: "var(--text-3)", display: "block", marginBottom: 5 }}>Mật khẩu mới (≥8 ký tự)</label>
+          <Modal
+            title={`Đặt lại mật khẩu — ${showResetModal.email}`}
+            onClose={() => {
+              setShowResetModal(null);
+              setResetPwd("");
+              setResetPwdConfirm("");
+              setResetPwdError("");
+            }}
+          >
+            <div style={{ marginBottom: 14 }}>
+              <label style={{ fontSize: 12, fontWeight: 600, color: "var(--text-3)", display: "block", marginBottom: 5 }}>
+                Mật khẩu mới (≥ 8 ký tự, hoa, thường, số, ký tự đặc biệt)
+              </label>
               <input
                 type="password" value={resetPwd} placeholder="Nhập mật khẩu mới..."
-                onChange={e => setResetPwd(e.target.value)}
+                onChange={e => { setResetPwd(e.target.value); setResetPwdError(""); }}
                 style={{
                   width: "100%", boxSizing: "border-box", padding: "9px 12px",
                   background: "var(--surface-2)", border: "1px solid var(--border)",
@@ -424,8 +466,46 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
                 }}
               />
             </div>
+            <div style={{ marginBottom: 14 }}>
+              <label style={{ fontSize: 12, fontWeight: 600, color: "var(--text-3)", display: "block", marginBottom: 5 }}>
+                Xác nhận mật khẩu mới
+              </label>
+              <input
+                type="password" value={resetPwdConfirm} placeholder="Nhập lại mật khẩu mới..."
+                onChange={e => { setResetPwdConfirm(e.target.value); setResetPwdError(""); }}
+                style={{
+                  width: "100%", boxSizing: "border-box", padding: "9px 12px",
+                  background: "var(--surface-2)", border: "1px solid var(--border)",
+                  borderRadius: "var(--r-sm)", color: "var(--text-1)", fontSize: 13, outline: "none"
+                }}
+              />
+            </div>
+            {resetPwd && (
+              <div style={{ marginBottom: 14, display: "flex", flexWrap: "wrap", gap: "6px 10px" }}>
+                {[
+                  { ok: resetPwd.length >= 8, text: "≥ 8 ký tự" },
+                  { ok: /[A-Z]/.test(resetPwd), text: "Chữ hoa" },
+                  { ok: /[a-z]/.test(resetPwd), text: "Chữ thường" },
+                  { ok: /\d/.test(resetPwd), text: "Số" },
+                  { ok: /[^A-Za-z\d]/.test(resetPwd), text: "Ký tự đặc biệt" },
+                ].map(({ ok, text }) => (
+                  <span key={text} style={{ fontSize: 11, fontWeight: 600, color: ok ? "#16a34a" : "var(--text-4)" }}>
+                    {ok ? "✓" : "○"} {text}
+                  </span>
+                ))}
+              </div>
+            )}
+            {resetPwdError && (
+              <div style={{
+                marginBottom: 14, padding: "8px 10px", borderRadius: 6,
+                background: "#fef2f2", border: "1px solid #fecaca", color: "#dc2626",
+                fontSize: 12, fontWeight: 600
+              }}>
+                {resetPwdError}
+              </div>
+            )}
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-              <Button variant="ghost" size="sm" onClick={() => setShowResetModal(null)}>Hủy</Button>
+              <Button variant="ghost" size="sm" onClick={() => { setShowResetModal(null); setResetPwd(""); setResetPwdConfirm(""); setResetPwdError(""); }}>Hủy</Button>
               <Button variant="primary" size="sm" onClick={handleResetPwd}>Đặt lại</Button>
             </div>
           </Modal>
@@ -474,9 +554,6 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
 
         <PageHeader
           title={t.admin_title || (isVi ? "Quản trị Hệ thống & Quản trị Tri thức" : "System Administration")}
-          subtitle={t.admin_sub || (isVi
-            ? "Phân quyền thực thể, danh bạ người dùng và nhật ký kiểm toán bất biến"
-            : "Entity domain permissions, user roles, and immutable audit trail")}
           breadcrumbs={[
             { label: "GraphMind", href: "#home" },
             { label: isVi ? "Hệ thống" : "System" },
@@ -494,7 +571,7 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
         </div>
 
         {activeTab === "granular_rbac" && (
-          <GranularRbacMatrix />
+          <GranularRbacMatrix lang={lang} />
         )}
 
         {activeTab === "upload_approvals" && (
@@ -508,7 +585,6 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
         {activeTab === "roles" && (
           <Card
             title={isVi ? "Danh bạ Tài khoản & Phân vai Doanh nghiệp" : "Enterprise Users & Role Personas"}
-            subtitle={isVi ? "Dữ liệu lấy từ API PostgreSQL / RBAC thật" : "Live PostgreSQL RBAC directory"}
             icon={Users}
             actions={
               <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
@@ -567,11 +643,18 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
               </div>
             ) : (
               <div style={{ overflowX: "auto", margin: "-6px -8px" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, textAlign: "left" }}>
+                <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", fontSize: 13, textAlign: "left" }}>
+                  <colgroup>
+                    <col style={{ width: "23%" }} />
+                    <col style={{ width: "19%" }} />
+                    <col style={{ width: "17%" }} />
+                    <col style={{ width: "10%" }} />
+                    <col style={{ width: "31%" }} />
+                  </colgroup>
                   <thead>
                     <tr style={{ background: "var(--surface-2)", color: "var(--text-3)", borderBottom: "1px solid var(--border)" }}>
-                      {["Người dùng", "Email", "Phòng ban", "Vai trò", "Trạng thái", "Thao tác"].map((h) => (
-                        <th key={h} style={{ padding: "12px 16px", fontWeight: 700, fontSize: 11, textTransform: "uppercase" }}>{h}</th>
+                      {["Người dùng", "Phòng ban", "Vai trò", "Trạng thái", "Thao tác"].map((h) => (
+                        <th key={h} style={{ padding: "10px 10px", fontWeight: 700, fontSize: 11, textTransform: "uppercase", whiteSpace: "nowrap" }}>{h}</th>
                       ))}
                     </tr>
                   </thead>
@@ -602,26 +685,47 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
                             transition: "opacity 0.2s ease",
                           }}
                         >
-                          <td style={{ padding: "12px 16px", color: "var(--text-1)" }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <td style={{ padding: "10px 10px", color: "var(--text-1)", overflow: "hidden" }}>
+                            <div style={{ display: "flex", alignItems: "flex-start", gap: 8, minWidth: 0 }}>
                               <span
                                 title={isOnline ? "Đang hoạt động" : (lastActivity ? formatLastActivity(lastActivity) : "Chưa từng hoạt động")}
                                 style={{
                                   width: 8,
                                   height: 8,
+                                  marginTop: 5,
                                   borderRadius: "50%",
                                   background: isOnline ? "#10b981" : "#9ca3af",
                                   boxShadow: isOnline ? "0 0 6px rgba(16, 185, 129, 0.6)" : "none",
                                   flexShrink: 0,
                                 }}
                               />
-                              <div>
-                                <div style={{ fontWeight: 600 }}>{u.full_name || u.username || "—"}</div>
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <div
+                                  title={formatUserDisplayName(u, isVi)}
+                                  style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                                >
+                                  {formatUserDisplayName(u, isVi)}
+                                </div>
+                                <div
+                                  title={u.email}
+                                  style={{
+                                    color: "var(--text-3)",
+                                    fontFamily: "var(--f-mono)",
+                                    fontSize: 11.5,
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                    whiteSpace: "nowrap",
+                                  }}
+                                >
+                                  {u.email}
+                                </div>
                                 <div
                                   title={isOnline ? "Đang hoạt động" : (lastActivity ? formatLastActivity(lastActivity) : "Chưa từng hoạt động")}
                                   style={{
-                                    fontSize: 11,
-                                    marginTop: 2,
+                                    fontSize: 10.5,
+                                    marginTop: 1,
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
                                     whiteSpace: "nowrap",
                                     color: isOnline ? "#10b981" : "#9ca3af",
                                     fontWeight: isOnline ? 600 : 400,
@@ -632,10 +736,7 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
                               </div>
                             </div>
                           </td>
-                          <td style={{ padding: "12px 16px", color: "var(--text-3)", fontFamily: "var(--f-mono)", fontSize: 12 }}>
-                            {u.email}
-                          </td>
-                          <td style={{ padding: "12px 16px" }}>
+                          <td style={{ padding: "10px 10px" }}>
                             <select
                               disabled={isLocked}
                               value={
@@ -650,7 +751,9 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
                               }
                               onChange={(e) => handleDepartmentChange(u, e.target.value)}
                               style={{
-                                padding: "5px 8px",
+                                width: "100%",
+                                maxWidth: "100%",
+                                padding: "5px 6px",
                                 borderRadius: "var(--r-xs)",
                                 fontSize: 12,
                                 fontWeight: 600,
@@ -658,39 +761,43 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
                                 border: "1px solid var(--border)",
                                 color: "var(--text-1)",
                                 cursor: isLocked ? "not-allowed" : "pointer",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
                               }}
                             >
-                              {DEPARTMENT_OPTIONS.map(({ value, label }) => (
-                                <option key={value} value={value}>{label}</option>
+                              {DEPARTMENT_OPTIONS.map(({ value, label, labelEn }) => (
+                                <option key={value} value={value}>{isVi ? label : (labelEn || label)}</option>
                               ))}
                             </select>
                           </td>
-                          <td style={{ padding: "12px 16px" }}>
+                          <td style={{ padding: "10px 10px" }}>
                             <select
                               disabled={isSelf || isAdministrator}
                               value={role}
                               onChange={(e) => handleRoleChange(u, e.target.value)}
-                              title={isSelf ? "Không thể đổi role của chính mình" : (isAdministrator ? "Không thể đổi role của Administrator" : "")}
+                              title={isSelf ? (isVi ? "Không thể đổi vai trò của chính mình" : "Cannot change your own role") : (isAdministrator ? (isVi ? "Không thể đổi vai trò của Quản trị viên" : "Cannot change Administrator role") : "")}
                               style={{
-                                padding: "5px 8px", borderRadius: "var(--r-xs)", fontSize: 12, fontWeight: 600,
+                                width: "100%",
+                                maxWidth: "100%",
+                                padding: "5px 6px", borderRadius: "var(--r-xs)", fontSize: 12, fontWeight: 600,
                                 background: "var(--surface-2)", border: "1px solid var(--border)",
                                 color: "var(--text-1)",
                                 cursor: (isSelf || isAdministrator) ? "not-allowed" : "pointer",
                                 opacity: (isSelf || isAdministrator) ? 0.5 : 1,
                               }}
                             >
-                              {ROLE_OPTIONS.map(({ value, label }) => (
-                                <option key={value} value={value}>{label}</option>
+                              {ROLE_OPTIONS.map(({ value, label, labelEn }) => (
+                                <option key={value} value={value}>{isVi ? label : (labelEn || label)}</option>
                               ))}
                             </select>
                           </td>
-                          <td style={{ padding: "12px 16px" }}>
+                          <td style={{ padding: "10px 10px", whiteSpace: "nowrap" }}>
                             <Badge variant={isLocked ? "danger" : "success"} size="sm">
                               {isLocked ? "Đã khóa" : "Hoạt động"}
                             </Badge>
                           </td>
-                          <td style={{ padding: "12px 16px" }}>
-                            <div style={{ display: "flex", gap: 6 }}>
+                          <td style={{ padding: "10px 10px" }}>
+                            <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
                               {!isLocked ? (
                                 <button
                                   type="button"
@@ -704,18 +811,19 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
                                   disabled={isSelf || isLastAdmin}
                                   onClick={() => handleLock(u)}
                                   style={{
-                                    padding: "5px 8px",
+                                    padding: "4px 7px",
                                     background: "var(--surface-3)",
                                     border: "1px solid var(--border)",
                                     borderRadius: "var(--r-xs)",
                                     cursor: (isSelf || isLastAdmin) ? "not-allowed" : "pointer",
                                     color: (isSelf || isLastAdmin) ? "var(--text-4)" : "var(--red)",
                                     opacity: (isSelf || isLastAdmin) ? 0.5 : 1,
-                                    display: "flex",
+                                    display: "inline-flex",
                                     alignItems: "center",
                                     gap: 4,
                                     fontSize: 11,
                                     fontWeight: 600,
+                                    whiteSpace: "nowrap",
                                   }}
                                 >
                                   <Lock size={12} /> Khóa
@@ -726,17 +834,18 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
                                   title="Mở khóa tài khoản"
                                   onClick={() => handleUnlock(u)}
                                   style={{
-                                    padding: "5px 8px",
+                                    padding: "4px 7px",
                                     background: "var(--surface-3)",
                                     border: "1px solid var(--border)",
                                     borderRadius: "var(--r-xs)",
                                     cursor: "pointer",
                                     color: "var(--text-1)",
-                                    display: "flex",
+                                    display: "inline-flex",
                                     alignItems: "center",
                                     gap: 4,
                                     fontSize: 11,
                                     fontWeight: 600,
+                                    whiteSpace: "nowrap",
                                   }}
                                 >
                                   <Unlock size={12} /> Mở khóa
@@ -747,17 +856,18 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
                                 title="Đặt lại mật khẩu"
                                 onClick={() => setShowResetModal(u)}
                                 style={{
-                                  padding: "5px 8px",
+                                  padding: "4px 7px",
                                   background: "var(--surface-3)",
                                   border: "1px solid var(--border)",
                                   borderRadius: "var(--r-xs)",
                                   cursor: "pointer",
                                   color: "var(--blue)",
-                                  display: "flex",
+                                  display: "inline-flex",
                                   alignItems: "center",
                                   gap: 4,
                                   fontSize: 11,
                                   fontWeight: 600,
+                                  whiteSpace: "nowrap",
                                 }}
                               >
                                 <KeyRound size={12} /> Đặt lại mật khẩu
@@ -768,17 +878,18 @@ export default function AdminView({ onNavigate, t = {}, lang = "vi" }) {
                                   title="Xóa tài khoản"
                                   onClick={() => setShowDeleteConfirm(u)}
                                   style={{
-                                    padding: "5px 8px",
+                                    padding: "4px 7px",
                                     background: "var(--surface-3)",
                                     border: "1px solid var(--border)",
                                     borderRadius: "var(--r-xs)",
                                     cursor: "pointer",
                                     color: "var(--red)",
-                                    display: "flex",
+                                    display: "inline-flex",
                                     alignItems: "center",
                                     gap: 4,
                                     fontSize: 11,
                                     fontWeight: 600,
+                                    whiteSpace: "nowrap",
                                   }}
                                 >
                                   <Trash2 size={12} /> Xóa

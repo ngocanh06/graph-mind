@@ -70,10 +70,15 @@ export function useWatcherEvents() {
       return [newest, ...prev.slice(0, 49)];
     });
 
-    // Trigger toast
-    setToastEvent(newest);
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToastEvent(null), 5000);
+    // Trigger toast only if real-time watcher notifications are enabled
+    const liveNotifEnabled =
+      typeof localStorage === "undefined" ||
+      localStorage.getItem("graphmind_live_notif") !== "false";
+    if (liveNotifEnabled) {
+      setToastEvent(newest);
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+      toastTimer.current = setTimeout(() => setToastEvent(null), 5000);
+    }
 
     // Broadcast event for views (DocumentsView, Connectors, etc.)
     try {
@@ -86,11 +91,11 @@ export function useWatcherEvents() {
     let alive = true;
 
     const poll = async () => {
-      const token = typeof localStorage !== "undefined" ? localStorage.getItem("aegis_token") : null;
-      if (!token) return;
+      const hasSession = typeof localStorage !== "undefined" && Boolean(localStorage.getItem("aegis_auth_user") || localStorage.getItem("aegis_token"));
+      if (!hasSession) return;
       try {
         const res = await fetch(API, {
-          headers: { Authorization: `Bearer ${token}` },
+          credentials: "include",
         });
         if (!res.ok || !alive) return;
         const data = await res.json();
@@ -123,15 +128,15 @@ export function useWatcherEvents() {
     };
   }, [triggerEventReceived]);
 
-  // 2. Realtime SSE Connection for instantaneous 0ms push (only when authenticated)
+  // 2. Realtime SSE Connection for instantaneous 0ms push (only when authenticated via HttpOnly cookie)
   useEffect(() => {
     if (typeof window === "undefined" || !window.EventSource) return;
-    const token = typeof localStorage !== "undefined" ? localStorage.getItem("aegis_token") : null;
-    if (!token) return;
+    const hasSession = typeof localStorage !== "undefined" && Boolean(localStorage.getItem("aegis_auth_user") || localStorage.getItem("aegis_token"));
+    if (!hasSession) return;
 
     let sse;
     try {
-      sse = new EventSource(`${SSE_URL}?token=${encodeURIComponent(token)}`);
+      sse = new EventSource(SSE_URL, { withCredentials: true });
       sse.onmessage = (event) => {
         try {
           if (!event.data || event.data.trim().startsWith(":")) return;

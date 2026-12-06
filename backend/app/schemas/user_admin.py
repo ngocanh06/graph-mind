@@ -66,9 +66,12 @@ class PasswordResetRequest(BaseModel):
 
     @field_validator("new_password")
     @classmethod
-    def password_min_length(cls, v: str) -> str:
-        if len(v) < 8:
-            raise ValueError("Mật khẩu phải có ít nhất 8 ký tự")
+    def password_policy(cls, v: str) -> str:
+        from app.schemas.forgot_password import _PWD_RE
+        if not _PWD_RE.match(v):
+            raise ValueError(
+                "Mật khẩu phải có ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt"
+            )
         return v
 
 

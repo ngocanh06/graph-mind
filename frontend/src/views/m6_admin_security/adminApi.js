@@ -19,25 +19,26 @@ export const ROLE_ALIASES = {
 };
 
 export const ROLE_META = {
-  executive: { label: "Ban lãnh đạo", badge: "danger" },
-  it_admin: { label: "Admin hệ thống", badge: "warning" },
-  knowledge_manager: { label: "Quản lý", badge: "success" },
-  standard: { label: "Nhân viên", badge: "info" },
+  executive: { label: "Ban lãnh đạo", labelEn: "Executive", badge: "danger" },
+  it_admin: { label: "Quản trị hệ thống", labelEn: "System Admin", badge: "warning" },
+  knowledge_manager: { label: "Quản lý", labelEn: "Manager", badge: "success" },
+  standard: { label: "Nhân viên", labelEn: "Operations", badge: "info" },
 };
 
-export const ROLE_OPTIONS = Object.entries(ROLE_META).map(([value, { label }]) => ({
+export const ROLE_OPTIONS = Object.entries(ROLE_META).map(([value, { label, labelEn }]) => ({
   value,
   label,
+  labelEn,
 }));
 
 
 export const DEPARTMENT_OPTIONS = [
-  { value: "SALES", label: "Kinh doanh (SALES)", dbName: "Sales", id: "6d04d700-56e6-4d50-88b2-6594013fc8cd" },
-  { value: "LEGAL", label: "Pháp chế (LEGAL)", dbName: "Legal", id: "dd99cb37-49d1-4543-99c6-f4787dd19a08" },
-  { value: "ACCOUNTING_PROCUREMENT", label: "Kế toán / Thu mua (ACCOUNTING_PROCUREMENT)", dbName: "Accounting", id: "aa7d6633-dc3f-44b3-a5ad-cb2e08f891cd" },
-  { value: "IT", label: "Công nghệ / IT", dbName: "Công Nghệ Thông Tin", id: "1c51042f-0345-4467-90ca-ef5845822712" },
-  { value: "RND", label: "R&D", dbName: "R&D", id: "eafa81ed-53a7-4275-ba0f-f9ac57eb1ce5" },
-  { value: "BOARD", label: "Ban Giám Đốc (Board)", dbName: "Ban Giám Đốc", id: "2e047fa3-7d2b-4225-94c9-b0958e27e36b" },
+  { value: "SALES", label: "Kinh doanh", labelEn: "Sales", dbName: "Sales", id: "6d04d700-56e6-4d50-88b2-6594013fc8cd" },
+  { value: "LEGAL", label: "Pháp chế", labelEn: "Legal", dbName: "Legal", id: "dd99cb37-49d1-4543-99c6-f4787dd19a08" },
+  { value: "ACCOUNTING_PROCUREMENT", label: "Kế toán / Thu mua", labelEn: "Accounting / Procurement", dbName: "Accounting", id: "aa7d6633-dc3f-44b3-a5ad-cb2e08f891cd" },
+  { value: "IT", label: "Công nghệ thông tin", labelEn: "IT", dbName: "Công Nghệ Thông Tin", id: "1c51042f-0345-4467-90ca-ef5845822712" },
+  { value: "RND", label: "Nghiên cứu & Phát triển", labelEn: "R&D", dbName: "R&D", id: "eafa81ed-53a7-4275-ba0f-f9ac57eb1ce5" },
+  { value: "BOARD", label: "Ban Giám Đốc", labelEn: "Board of Directors", dbName: "Ban Giám Đốc", id: "2e047fa3-7d2b-4225-94c9-b0958e27e36b" },
 ];
 
 export const RESOURCE_TYPES = [
@@ -55,6 +56,15 @@ export function getAuthToken() {
 }
 
 export function getSessionIdentity() {
+  try {
+    const rawUser = localStorage.getItem("aegis_auth_user");
+    if (rawUser) {
+      const u = JSON.parse(rawUser);
+      if (u && (u.id || u.role)) {
+        return { userId: u.id || null, role: u.role || null };
+      }
+    }
+  } catch {}
   const token = getAuthToken();
   if (!token) return { userId: null, role: null };
   try {
@@ -84,6 +94,7 @@ function authHeaders() {
 
 export async function apiFetch(path, opts = {}) {
   const res = await fetch(`${API_BASE}${path}`, {
+    credentials: "include",
     ...opts,
     headers: { ...authHeaders(), ...(opts.headers || {}) },
   });

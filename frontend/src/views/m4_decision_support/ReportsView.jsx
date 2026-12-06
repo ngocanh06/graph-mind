@@ -118,7 +118,7 @@ export default function ReportsView({ onNavigate, t, lang, role = "executive", c
       contentHtml = `
         <h1>${docTitle}</h1>
         <p style="text-align: center; color: #64748b; font-size: 10pt;">
-          <b>Mã tài liệu:</b> ${docId} | <b>Thời gian tạo:</b> ${dateStr} | <b>Phạm vi:</b> Vĩ mô Toàn Doanh Nghiệp (5 Phòng ban)
+          <b>Mã tài liệu:</b> ${docId} | <b>Thời gian tạo:</b> ${dateStr} | <b>Phạm vi:</b> Vĩ mô Toàn Doanh Nghiệp (3 Phòng ban)
         </p>
         <p style="text-align: center; color: #059669; font-size: 10pt; font-weight: bold;">
           Dữ liệu kiểm toán đối soát: 100% Khớp trên 3 Lớp (Central Storage, Qdrant Vector DB, Neo4j Knowledge Graph)
@@ -435,7 +435,7 @@ if (isSalesRole && reportMode === "shift") {
       {/* REPORT CONFIGURATION PANEL */}
       <div className="report-config grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-space-sm bg-surface-container-low p-space-md rounded-lg border border-outline-variant/30">
         <div className="cfg-box flex flex-col gap-space-2xs">
-          <label className="font-label-caps text-label-caps text-outline uppercase font-bold">{isVi ? "KHUNG THỜI GIAN" : "TIME RANGE"}</label>
+          <label className="font-label-caps text-label-caps text-on-surface uppercase font-bold">{isVi ? "KHUNG THỜI GIAN" : "TIME RANGE"}</label>
           <select
             value={timeRange}
             onChange={(e) => setTimeRange(e.target.value)}
@@ -449,7 +449,7 @@ if (isSalesRole && reportMode === "shift") {
         </div>
 
         <div className="cfg-box flex flex-col gap-space-2xs">
-          <label className="font-label-caps text-label-caps text-outline uppercase font-bold">{isVi ? "PHẠM VI DOANH NGHIỆP" : "BUSINESS AREAS"}</label>
+          <label className="font-label-caps text-label-caps text-on-surface uppercase font-bold">{isVi ? "PHẠM VI DOANH NGHIỆP" : "BUSINESS AREAS"}</label>
           <select
             value={businessArea}
             onChange={(e) => {
@@ -462,17 +462,15 @@ if (isSalesRole && reportMode === "shift") {
             }}
             className="bg-surface-container text-on-surface p-space-xs rounded-DEFAULT border border-outline-variant/30 text-body-sm"
           >
-            <option value="all">{isVi ? "Vĩ mô toàn doanh nghiệp (5 Phòng ban · $123.22M USD)" : "Full Spectrum (5 Depts · $123.22M USD)"}</option>
+            <option value="all">{isVi ? "Vĩ mô toàn doanh nghiệp (3 Phòng ban · $123.22M USD)" : "Full Spectrum (3 Depts · $123.22M USD)"}</option>
             <option value="sales">{isVi ? "Phòng Kinh Doanh & Khách Hàng" : "Sales & Customer Accounts"}</option>
             <option value="legal">{isVi ? "Phòng Pháp Chế & Tuân Thủ" : "Legal & Compliance"}</option>
             <option value="operations">{isVi ? "Phòng Vận Hành & Kho Vận" : "Operations & Supply"}</option>
-            <option value="it">{isVi ? "Phòng Công Nghệ & An Toàn TT (IT)" : "IT & SecOps"}</option>
-            <option value="hr">{isVi ? "Phòng Nhân Sự & Đào Tạo (HR)" : "Human Resources"}</option>
           </select>
         </div>
 
         <div className="cfg-box flex flex-col gap-space-2xs">
-          <label className="font-label-caps text-label-caps text-outline uppercase font-bold">{isVi ? "MỨC ĐỘ CHI TIẾT" : "REASONING DEPTH"}</label>
+          <label className="font-label-caps text-label-caps text-on-surface uppercase font-bold">{isVi ? "MỨC ĐỘ CHI TIẾT" : "REASONING DEPTH"}</label>
           <select
             value={depth}
             onChange={(e) => setDepth(e.target.value)}
@@ -485,7 +483,7 @@ if (isSalesRole && reportMode === "shift") {
         </div>
 
         <div className="cfg-box flex flex-col gap-space-2xs">
-          <label className="font-label-caps text-label-caps text-outline uppercase font-bold">{isVi ? "TIÊU CHUẨN XÁC THỰC" : "VERIFICATION TARGET"}</label>
+          <label className="font-label-caps text-label-caps text-on-surface uppercase font-bold">{isVi ? "TIÊU CHUẨN XÁC THỰC" : "VERIFICATION TARGET"}</label>
           <select className="bg-surface-container text-on-surface p-space-xs rounded-DEFAULT border border-outline-variant/30 text-body-sm">
             <option>{isVi ? "Chỉ nguồn đã xác thực" : "Human Verified Only"}</option>
             <option>{isVi ? "Bao gồm trích xuất AI (Confidence > 80%)" : "AI Extracted (Confidence > 80%)"}</option>
@@ -495,7 +493,7 @@ if (isSalesRole && reportMode === "shift") {
 
       {/* ACTION TOOLBAR & METADATA */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm bg-surface-container-high/40 px-space-md py-space-xs rounded-DEFAULT border border-outline-variant/20">
-        <span className="text-body-sm text-outline">
+        <span className="text-body-sm text-on-surface font-medium">
           {isVi ? "Bản thảo sẵn sàng · Tổng hợp từ 247 nguồn, 6 loại thực thể đồ thị" : "Draft ready · Synthesized across 247 sources, 6 knowledge entity classes"}
         </span>
 

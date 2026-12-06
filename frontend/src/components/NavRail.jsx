@@ -293,35 +293,6 @@ export default function NavRail({
         padding: "10px 6px 12px",
         flexShrink: 0,
       }}>
-        {/* System health indicator */}
-        <div style={{
-          display: "flex", alignItems: "center", gap: 8,
-          padding: isOpen ? "7px 10px" : "7px 0",
-          justifyContent: isOpen ? "flex-start" : "center",
-          borderRadius: 8,
-          background: "var(--surface-2)",
-          border: "1px solid var(--border-soft)",
-          margin: "0 0 6px",
-        }}>
-          <span style={{
-            width: 7, height: 7, borderRadius: "50%",
-            background: "#10b981",
-            flexShrink: 0,
-            boxShadow: "0 0 0 0 rgba(16,185,129,0.4)",
-            animation: "dotpulse 2.2s infinite",
-          }} />
-          {isOpen && (
-            <div>
-              <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-1)", lineHeight: 1.2 }}>
-                {isVi ? "Hệ thống ổn định" : "System Nominal"}
-              </div>
-              <div style={{ fontSize: 9.5, color: "var(--text-4)", lineHeight: 1.2 }}>
-                {isVi ? "Neo4j · Qdrant · Ollama" : "Neo4j · Qdrant · Ollama"}
-              </div>
-            </div>
-          )}
-        </div>
-
         {/* User mini-profile */}
         {currentUser && (
           <div style={{

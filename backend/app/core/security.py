@@ -54,3 +54,35 @@ def decode_access_token(token: str) -> Optional[dict[str, Any]]:
         return payload
     except JWTError:
         return None
+
+
+AUTH_COOKIE_NAME = "aegis_access_token"
+
+
+def set_auth_cookie(response: Any, token: str, request: Any = None) -> None:
+    """Lưu JWT access token vào HttpOnly cookie chống XSS đánh cắp token."""
+    is_https = False
+    if request is not None:
+        try:
+            proto = request.headers.get("x-forwarded-proto") or request.url.scheme
+            is_https = str(proto).lower() == "https"
+        except Exception:
+            is_https = False
+    response.set_cookie(
+        key=AUTH_COOKIE_NAME,
+        value=token,
+        httponly=True,
+        secure=is_https,
+        samesite="lax",
+        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        path="/",
+    )
+
+
+def clear_auth_cookie(response: Any) -> None:
+    """Xóa HttpOnly auth cookie khi đăng xuất hoặc bị đá phiên."""
+    response.delete_cookie(
+        key=AUTH_COOKIE_NAME,
+        path="/",
+        samesite="lax",
+    )

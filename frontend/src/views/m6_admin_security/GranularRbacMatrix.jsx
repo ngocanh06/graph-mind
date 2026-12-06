@@ -14,57 +14,73 @@ import {
 // 5 cột phòng ban thực tế trong kho tài liệu chuẩn
 const RESOURCE_META = {
   SALES: {
-    label: "Kinh doanh (Sales)",
-    shortLabel: "Kinh doanh",
+    labelVi: "Kinh doanh",
+    labelEn: "Sales",
+    shortLabelVi: "Kinh doanh",
+    shortLabelEn: "Sales",
     icon: ShoppingCart,
-    desc: "Phòng Kinh doanh: Khách hàng CRM, đơn hàng ERP & báo giá",
+    descVi: "Phòng Kinh doanh: Khách hàng CRM, đơn hàng ERP & báo giá",
+    descEn: "Sales Department: CRM customers, ERP orders & quotations",
     color: "#059669",
     bg: "rgba(5, 150, 105, 0.08)",
   },
   LEGAL: {
-    label: "Pháp chế (Legal)",
-    shortLabel: "Pháp chế",
+    labelVi: "Pháp chế",
+    labelEn: "Legal",
+    shortLabelVi: "Pháp chế",
+    shortLabelEn: "Legal",
     icon: Scale,
-    desc: "Phòng Pháp chế: Hợp đồng CUAD, điều khoản pháp lý & NDA",
+    descVi: "Phòng Pháp chế: Hợp đồng CUAD, điều khoản pháp lý & thỏa thuận bảo mật",
+    descEn: "Legal Department: CUAD contracts, legal clauses & NDAs",
     color: "#4f46e5",
     bg: "rgba(79, 70, 229, 0.08)",
   },
   ACCOUNTING_PROCUREMENT: {
-    label: "Kế toán / Thu mua",
-    shortLabel: "Kế toán / Thu mua",
+    labelVi: "Kế toán / Thu mua",
+    labelEn: "Accounting / Procurement",
+    shortLabelVi: "Kế toán / Thu mua",
+    shortLabelEn: "Accounting / Procurement",
     icon: Building2,
-    desc: "Phòng Kế toán & Thu mua: Hóa đơn, nhà cung cấp & công nợ",
+    descVi: "Phòng Kế toán & Thu mua: Hóa đơn, nhà cung cấp & công nợ",
+    descEn: "Accounting & Procurement: Invoices, vendors & payables",
     color: "#d97706",
     bg: "rgba(217, 119, 6, 0.08)",
   },
   IT: {
-    label: "Công nghệ / IT",
-    shortLabel: "Công nghệ / IT",
+    labelVi: "Công nghệ thông tin",
+    labelEn: "IT",
+    shortLabelVi: "Công nghệ thông tin",
+    shortLabelEn: "IT",
     icon: Cpu,
-    desc: "Phòng Công nghệ / IT: Hạ tầng hệ thống, bảo mật SecOps & SOP kỹ thuật",
+    descVi: "Phòng Công nghệ thông tin: Hạ tầng hệ thống, bảo mật & quy trình kỹ thuật",
+    descEn: "IT Department: Infrastructure, SecOps & technical SOPs",
     color: "#2563eb",
     bg: "rgba(37, 99, 235, 0.08)",
   },
   RND: {
-    label: "R&D",
-    shortLabel: "R&D",
+    labelVi: "Nghiên cứu & Phát triển",
+    labelEn: "R&D",
+    shortLabelVi: "Nghiên cứu & Phát triển",
+    shortLabelEn: "R&D",
     icon: FlaskConical,
-    desc: "Phòng Nghiên cứu & Phát triển: Sản phẩm & tài liệu kỹ thuật",
+    descVi: "Phòng Nghiên cứu & Phát triển: Sản phẩm & tài liệu kỹ thuật",
+    descEn: "R&D Department: Products & technical specifications",
     color: "#7c3aed",
     bg: "rgba(124, 58, 237, 0.08)",
   },
 };
 
-// Danh sách lựa chọn Ngữ cảnh Phòng ban (Department Scope)
+// Danh sách lựa chọn Ngữ cảnh Phòng ban
 const DEPT_SCOPE_OPTIONS = [
-  { id: "SALES", label: "Kinh doanh (Sales)", color: "#059669" },
-  { id: "LEGAL", label: "Pháp chế (Legal)", color: "#4f46e5" },
-  { id: "ACCOUNTING_PROCUREMENT", label: "Kế toán / Thu mua", color: "#d97706" },
-  { id: "IT", label: "Công nghệ / IT", color: "#2563eb" },
-  { id: "RND", label: "R&D", color: "#7c3aed" },
+  { id: "SALES", labelVi: "Kinh doanh", labelEn: "Sales", color: "#059669" },
+  { id: "LEGAL", labelVi: "Pháp chế", labelEn: "Legal", color: "#4f46e5" },
+  { id: "ACCOUNTING_PROCUREMENT", labelVi: "Kế toán / Thu mua", labelEn: "Accounting / Procurement", color: "#d97706" },
+  { id: "IT", labelVi: "Công nghệ thông tin", labelEn: "IT", color: "#2563eb" },
+  { id: "RND", labelVi: "Nghiên cứu & Phát triển", labelEn: "R&D", color: "#7c3aed" },
 ];
 
-export default function GranularRbacMatrix() {
+export default function GranularRbacMatrix({ lang = "vi" }) {
+  const isVi = lang === "vi";
   const [policies, setPolicies] = useState({});
   const [initialPolicies, setInitialPolicies] = useState({});
   const [loading, setLoading] = useState(true);
@@ -328,8 +344,12 @@ export default function GranularRbacMatrix() {
 
   // Khôi phục mặc định theo Ngữ cảnh Phòng ban hiện tại
   const handleReset = async () => {
-    const deptInfo = RESOURCE_META[selectedDeptScope]?.label || selectedDeptScope;
-    if (!window.confirm(`Bạn có chắc chắn muốn khôi phục Ma trận Phân quyền Tri thức về cấu hình chuẩn mặc định (Ngữ cảnh: ${deptInfo})? Thao tác này sẽ được ghi vào Audit Log.`)) {
+    const deptMeta = RESOURCE_META[selectedDeptScope];
+    const deptInfo = deptMeta ? (isVi ? deptMeta.labelVi : deptMeta.labelEn) : selectedDeptScope;
+    const confirmMsg = isVi
+      ? `Bạn có chắc chắn muốn khôi phục Ma trận Phân quyền Tri thức về cấu hình chuẩn mặc định (Ngữ cảnh: ${deptInfo})? Thao tác này sẽ được ghi vào Nhật ký Kiểm toán.`
+      : `Are you sure you want to reset the Knowledge Access Matrix to default settings (Scope: ${deptInfo})? This action will be recorded in the Audit Log.`;
+    if (!window.confirm(confirmMsg)) {
       return;
     }
     setSaving(true);
@@ -338,9 +358,14 @@ export default function GranularRbacMatrix() {
       const defaults = getPresetPolicies(selectedDeptScope);
       setPolicies(defaults);
       setInitialPolicies(JSON.parse(JSON.stringify(defaults)));
-      showToast(`Đã khôi phục ma trận về cấu hình chuẩn mặc định theo ngữ cảnh ${deptInfo}!`, "success");
+      showToast(
+        isVi
+          ? `Đã khôi phục ma trận về cấu hình chuẩn mặc định theo ngữ cảnh ${deptInfo}!`
+          : `Reset matrix to default settings for ${deptInfo}!`,
+        "success"
+      );
     } catch (err) {
-      showToast(err.message || "Không thể khôi phục mặc định", "error");
+      showToast(err.message || (isVi ? "Không thể khôi phục mặc định" : "Failed to reset defaults"), "error");
     } finally {
       setSaving(false);
     }
@@ -348,42 +373,45 @@ export default function GranularRbacMatrix() {
 
   // Định nghĩa động 4 hàng vai trò theo Ngữ cảnh phòng ban đang chọn
   const rowGroups = useMemo(() => {
-    const activeDeptLabel = RESOURCE_META[selectedDeptScope]?.shortLabel || "Kinh doanh";
+    const activeDeptMeta = RESOURCE_META[selectedDeptScope];
+    const activeDeptLabel = activeDeptMeta
+      ? (isVi ? activeDeptMeta.shortLabelVi : activeDeptMeta.shortLabelEn)
+      : (isVi ? "Kinh doanh" : "Sales");
     return [
       {
         role_code: "ADMIN",
         department_code: "ALL",
-        name: "Admin hệ thống (SecOps / IT)",
-        scopeLabel: "Toàn công ty (BR-03)",
+        name: isVi ? "Quản trị hệ thống" : "System Admin",
+        scopeLabel: isVi ? "Toàn công ty" : "Company-wide",
         scopeType: "ALL_DEPARTMENTS",
         isFull: true,
       },
       {
         role_code: "EXECUTIVE",
         department_code: "ALL",
-        name: "Ban lãnh đạo (Executive Director)",
-        scopeLabel: "Toàn công ty (BR-05)",
+        name: isVi ? "Ban lãnh đạo" : "Executive Director",
+        scopeLabel: isVi ? "Toàn công ty" : "Company-wide",
         scopeType: "ALL_DEPARTMENTS",
         isFull: true,
       },
       {
         role_code: "DEPARTMENT_MANAGER",
         department_code: "ALL",
-        name: "Trưởng phòng (Department Manager)",
-        scopeLabel: "Theo phòng ban chủ quản (BR-04)",
+        name: isVi ? "Trưởng phòng" : "Department Manager",
+        scopeLabel: isVi ? "Theo phòng ban chủ quản" : "Own Department",
         scopeType: "OWN_DEPARTMENT",
         isFull: false,
       },
       {
         role_code: "STANDARD_USER",
         department_code: "ALL",
-        name: "Chuyên viên (Standard User)",
-        scopeLabel: `Phòng ${activeDeptLabel} (BR-02)`,
+        name: isVi ? "Chuyên viên" : "Standard User",
+        scopeLabel: isVi ? `Phòng ${activeDeptLabel}` : `${activeDeptLabel} Dept`,
         scopeType: "OWN_DEPARTMENT",
         isFull: false,
       },
     ];
-  }, [selectedDeptScope]);
+  }, [selectedDeptScope, isVi]);
 
   // Lọc vai trò hiển thị
   const filteredRows = useMemo(() => {
@@ -448,10 +476,12 @@ export default function GranularRbacMatrix() {
             </div>
             <div>
               <h2 style={{ fontSize: "17px", fontWeight: 700, margin: 0, color: "var(--text-1)", letterSpacing: "-0.01em" }}>
-                Ma trận Phân quyền Tri thức chi tiết (Granular RBAC)
+                {isVi ? "Ma trận Phân quyền Tri thức chi tiết" : "Granular Knowledge Access Matrix (RBAC)"}
               </h2>
               <p style={{ margin: "4px 0 0", fontSize: "12.5px", color: "var(--text-3)" }}>
-                Cô lập quyền truy cập tài liệu 5 phòng ban theo nguyên tắc Tối thiểu quyền hạn (Least Privilege) & Độc lập phòng ban
+                {isVi
+                  ? "Cô lập quyền truy cập tài liệu 5 phòng ban theo nguyên tắc Tối thiểu quyền hạn & Độc lập phòng ban"
+                  : "Isolate 5-department document access under Least Privilege & Department Isolation"}
               </p>
             </div>
           </div>
@@ -479,7 +509,7 @@ export default function GranularRbacMatrix() {
             }}
           >
             <RotateCcw size={14} />
-            <span>Khôi phục mặc định</span>
+            <span>{isVi ? "Khôi phục mặc định" : "Reset Default"}</span>
           </button>
 
           <button
@@ -503,7 +533,7 @@ export default function GranularRbacMatrix() {
             }}
           >
             <Save size={15} />
-            <span>Lưu thay đổi</span>
+            <span>{isVi ? "Lưu thay đổi" : "Save Changes"}</span>
             {changedKeys.length > 0 && (
               <span
                 style={{
@@ -549,7 +579,7 @@ export default function GranularRbacMatrix() {
           }}
         >
           <Building2 size={15} color="var(--blue, #2563eb)" />
-          Ngữ cảnh Phòng ban (Department Scope):
+          {isVi ? "Ngữ cảnh Phòng ban:" : "Department Scope:"}
         </span>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
           {DEPT_SCOPE_OPTIONS.map((dept) => {
@@ -583,10 +613,10 @@ export default function GranularRbacMatrix() {
                     background: active ? "#ffffff" : dept.color,
                   }}
                 />
-                <span>{dept.label}</span>
+                <span>{isVi ? dept.labelVi : dept.labelEn}</span>
                 {dept.id === "SALES" && (
                   <span style={{ fontSize: "10px", opacity: active ? 0.9 : 0.6, fontWeight: 600 }}>
-                    [Mặc định]
+                    {isVi ? "[Mặc định]" : "[Default]"}
                   </span>
                 )}
               </button>
@@ -610,14 +640,14 @@ export default function GranularRbacMatrix() {
         }}
       >
         <span style={{ fontSize: "12px", color: "var(--text-3)", fontWeight: 600, display: "flex", alignItems: "center", gap: 5, marginRight: 4 }}>
-          <Sliders size={13} /> Lọc vai trò:
+          <Sliders size={13} /> {isVi ? "Lọc vai trò:" : "Filter role:"}
         </span>
         {[
-          { id: "ALL", label: "Tất cả vai trò" },
-          { id: "ADMIN", label: "Admin hệ thống" },
-          { id: "EXECUTIVE", label: "Ban lãnh đạo (Executive)" },
-          { id: "DEPARTMENT_MANAGER", label: "Trưởng phòng (Manager)" },
-          { id: "STANDARD_USER", label: "Chuyên viên (Standard User)" },
+          { id: "ALL", label: isVi ? "Tất cả vai trò" : "All Roles" },
+          { id: "ADMIN", label: isVi ? "Quản trị hệ thống" : "System Admin" },
+          { id: "EXECUTIVE", label: isVi ? "Ban lãnh đạo" : "Executive" },
+          { id: "DEPARTMENT_MANAGER", label: isVi ? "Trưởng phòng" : "Department Manager" },
+          { id: "STANDARD_USER", label: isVi ? "Chuyên viên" : "Standard User" },
         ].map((f) => {
           const active = roleFilter === f.id;
           return (
@@ -654,28 +684,31 @@ export default function GranularRbacMatrix() {
           background: "var(--surface)",
         }}
       >
-        <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "12px" }}>
+        <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", textAlign: "left", fontSize: "12px" }}>
+          <colgroup>
+            <col style={{ width: "20%" }} />
+            <col style={{ width: "16%" }} />
+            <col style={{ width: "16%" }} />
+            <col style={{ width: "16%" }} />
+            <col style={{ width: "16%" }} />
+            <col style={{ width: "16%" }} />
+          </colgroup>
           <thead>
             <tr style={{ background: "var(--surface-2)", borderBottom: "1px solid var(--border)" }}>
               {/* Sticky Column: 4 Vai trò của dự án */}
               <th
                 style={{
-                  position: "sticky",
-                  left: 0,
-                  zIndex: 2,
-                  minWidth: 260,
-                  maxWidth: 260,
-                  padding: "14px 16px",
+                  padding: "12px 12px",
                   background: "var(--surface-2)",
                   color: "var(--text-2)",
                   fontWeight: 700,
                   fontSize: "11px",
                   textTransform: "uppercase",
-                  letterSpacing: "0.05em",
+                  letterSpacing: "0.04em",
                   borderRight: "1px solid var(--border)",
                 }}
               >
-                Vai trò / Phạm vi phòng ban
+                {isVi ? "Vai trò / Phạm vi" : "Role / Scope"}
               </th>
 
               {/* 5 Columns: 5 phòng ban kho tài liệu */}
@@ -687,10 +720,9 @@ export default function GranularRbacMatrix() {
                 return (
                   <th
                     key={resKey}
-                    title={item.desc}
+                    title={isVi ? item.descVi : item.descEn}
                     style={{
-                      minWidth: 155,
-                      padding: "12px 10px",
+                      padding: "10px 6px",
                       textAlign: "center",
                       color: "var(--text-1)",
                       fontWeight: 700,
@@ -713,7 +745,9 @@ export default function GranularRbacMatrix() {
                         <Icon size={15} color={item.color} />
                       </div>
                       <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                        <span style={{ fontSize: "11px", fontWeight: 700, color: "var(--text-1)" }}>{item.label}</span>
+                        <span style={{ fontSize: "11px", fontWeight: 700, color: "var(--text-1)" }}>
+                          {isVi ? item.labelVi : item.labelEn}
+                        </span>
                         {isSelectedDept && (
                           <span
                             style={{
@@ -723,7 +757,7 @@ export default function GranularRbacMatrix() {
                               background: item.color,
                               display: "inline-block",
                             }}
-                            title="Ngữ cảnh phòng ban đang chọn"
+                            title={isVi ? "Ngữ cảnh phòng ban đang chọn" : "Active department scope"}
                           />
                         )}
                       </div>
@@ -748,13 +782,10 @@ export default function GranularRbacMatrix() {
                     transition: "background var(--transition-fast)",
                   }}
                 >
-                  {/* Sticky First Column: 4 Roles */}
+                  {/* First Column: 4 Roles */}
                   <td
                     style={{
-                      position: "sticky",
-                      left: 0,
-                      zIndex: 1,
-                      padding: "14px 16px",
+                      padding: "12px 12px",
                       background: isEven ? "var(--surface)" : "var(--surface-2)",
                       borderRight: "1px solid var(--border)",
                     }}
@@ -777,36 +808,6 @@ export default function GranularRbacMatrix() {
                         >
                           {row.scopeLabel}
                         </span>
-                        {isFullAccess && (
-                          <span
-                            style={{
-                              fontSize: "10px",
-                              color: "var(--amber, #d97706)",
-                              fontWeight: 700,
-                              background: "var(--amber-soft)",
-                              padding: "1px 6px",
-                              borderRadius: "var(--r-xs, 4px)",
-                              border: "1px solid rgba(217, 119, 6, 0.25)",
-                            }}
-                          >
-                            GLOBAL SCOPE
-                          </span>
-                        )}
-                        {!isFullAccess && (
-                          <span
-                            style={{
-                              fontSize: "10px",
-                              color: "var(--blue, #2563eb)",
-                              fontWeight: 700,
-                              background: "rgba(37, 99, 235, 0.08)",
-                              padding: "1px 6px",
-                              borderRadius: "var(--r-xs, 4px)",
-                              border: "1px solid rgba(37, 99, 235, 0.25)",
-                            }}
-                          >
-                            DEPT SCOPE
-                          </span>
-                        )}
                       </div>
                     </div>
                   </td>
@@ -830,7 +831,7 @@ export default function GranularRbacMatrix() {
                       <td
                         key={resKey}
                         style={{
-                          padding: "12px 10px",
+                          padding: "10px 6px",
                           textAlign: "center",
                           verticalAlign: "middle",
                           borderRight: "1px solid var(--border-soft)",
@@ -899,14 +900,14 @@ export default function GranularRbacMatrix() {
                               }}
                             >
                               <Lock size={9} />
-                              <span>Nhạy cảm</span>
+                              <span>{isVi ? "Nhạy cảm" : "Sensitive"}</span>
                             </button>
 
                             {/* Edit badge toggle (Biên tập) */}
                             <button
                               type="button"
                               onClick={() => updateCellField(row.role_code, row.department_code, resKey, "can_edit", !policy.can_edit)}
-                              title={policy.can_edit ? "Có quyền biên tập tài liệu phòng ban (Bấm để tắt)" : "Không có quyền biên tập (Bấm để bật)"}
+                              title={policy.can_edit ? (isVi ? "Có quyền biên tập tài liệu phòng ban (Bấm để tắt)" : "Can edit department documents (Click to disable)") : (isVi ? "Không có quyền biên tập (Bấm để bật)" : "Cannot edit (Click to enable)")}
                               style={{
                                 background: policy.can_edit ? "var(--green-soft, rgba(5, 150, 105, 0.09))" : "var(--surface-3, #edf2f7)",
                                 border: policy.can_edit ? "1px solid rgba(5, 150, 105, 0.25)" : "1px solid var(--border-soft)",
@@ -924,14 +925,14 @@ export default function GranularRbacMatrix() {
                               }}
                             >
                               <Edit3 size={9} />
-                              <span>Biên tập</span>
+                              <span>{isVi ? "Biên tập" : "Edit"}</span>
                             </button>
 
                             {/* Upload badge toggle (Tải lên) */}
                             <button
                               type="button"
                               onClick={() => updateCellField(row.role_code, row.department_code, resKey, "can_upload", !(policy.can_upload ?? policy.can_edit))}
-                              title={(policy.can_upload ?? policy.can_edit) ? "Có quyền gửi tài liệu tải lên (Bấm để tắt)" : "Không có quyền gửi tài liệu tải lên (Bấm để bật)"}
+                              title={(policy.can_upload ?? policy.can_edit) ? (isVi ? "Có quyền gửi tài liệu tải lên (Bấm để tắt)" : "Can upload documents (Click to disable)") : (isVi ? "Không có quyền gửi tài liệu tải lên (Bấm để bật)" : "Cannot upload documents (Click to enable)")}
                               style={{
                                 background: (policy.can_upload ?? policy.can_edit) ? "var(--blue-soft, rgba(37, 99, 235, 0.09))" : "var(--surface-3, #edf2f7)",
                                 border: (policy.can_upload ?? policy.can_edit) ? "1px solid rgba(37, 99, 235, 0.25)" : "1px solid var(--border-soft)",
@@ -949,7 +950,7 @@ export default function GranularRbacMatrix() {
                               }}
                             >
                               <UploadCloud size={9} />
-                              <span>Tải lên</span>
+                              <span>{isVi ? "Tải lên" : "Upload"}</span>
                             </button>
                           </div>
                         </div>
@@ -981,11 +982,19 @@ export default function GranularRbacMatrix() {
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <Info size={14} color="var(--blue, #2563eb)" />
           <span>
-            <strong>Nguyên tắc mặc định từ chối (Default Deny):</strong> Mọi thực thể tri thức chưa được cấp quyền sẽ bị hệ thống tự động lọc bỏ khi truy vấn AI Copilot & Smart Search.
+            {isVi ? (
+              <><strong>Nguyên tắc mặc định từ chối:</strong> Mọi thực thể tri thức chưa được cấp quyền sẽ bị hệ thống tự động lọc bỏ khi truy vấn Trợ lý AI & Tìm kiếm thông minh.</>
+            ) : (
+              <><strong>Default Deny Policy:</strong> Any unauthorized knowledge entity is automatically filtered out during AI Copilot & Smart Search queries.</>
+            )}
           </span>
         </div>
         <div style={{ color: "var(--text-4)", fontSize: "11.5px" }}>
-          Lưu vết bảo mật: Mọi hành động cập nhật ma trận được tự động ghi vào <strong>Nhật ký Kiểm toán (Action: RBAC_MATRIX_UPDATE)</strong>.
+          {isVi ? (
+            <>Lưu vết bảo mật: Mọi hành động cập nhật ma trận được tự động ghi vào <strong>Nhật ký Kiểm toán</strong>.</>
+          ) : (
+            <>Audit Trail: Every matrix update is automatically recorded in the <strong>Audit Log (RBAC_MATRIX_UPDATE)</strong>.</>
+          )}
         </div>
       </div>
     </div>

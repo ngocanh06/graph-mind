@@ -1312,7 +1312,7 @@ export default function SearchView({ onNavigate, onSelectEntity, t, lang, role =
 
               {/* PROMPT SUGGESTIONS SHORTCUTS */}
               <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                <span style={{ fontSize: "11.5px", color: "var(--text-4)", fontWeight: "600" }}>
+                <span style={{ fontSize: "11.5px", color: "var(--text-1)", fontWeight: "600" }}>
                   {isVi ? "Gợi ý từ khóa mẫu:" : "Sample queries:"}
                 </span>
                 {SAMPLE_QUERIES.map((sq, i) => (

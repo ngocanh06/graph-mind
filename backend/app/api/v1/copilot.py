@@ -443,6 +443,8 @@ def apply_layer2_context_gate(
 
         sid_str = str(source_doc_id).strip()
         if sid_str in doc_map and doc_map[sid_str] and _is_serving_eligible(doc_map[sid_str]):
+            if "ExpiringContract" in ent_labels:
+                ent["cypher_verified"] = True
             verified_entities.append(ent)
         else:
             try:
@@ -463,6 +465,8 @@ def apply_layer2_context_gate(
                 """, {"doc_id": sid_str})
                 if chk and chk[0].get("occurrences", 0) == 1 and _is_serving_eligible(chk[0]):
                     doc_map[sid_str] = chk[0]
+                    if "ExpiringContract" in ent_labels:
+                        ent["cypher_verified"] = True
                     verified_entities.append(ent)
                 else:
                     doc_map[sid_str] = None
@@ -2078,6 +2082,7 @@ async def ask_copilot(
 
     has_verified_erp = any(
         e.get("is_erp_entity") or e.get("cypher_verified") or e.get("grounded_answer") or e.get("is_system_summary")
+        or ("ExpiringContract" in (e.get("_labels") or []))
         for e in verified_entities
     )
     requires_grounding = is_factual_contract_query(clean_query) or is_doc_content_query or is_doc_repo_query

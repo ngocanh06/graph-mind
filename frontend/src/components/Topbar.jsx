@@ -251,7 +251,7 @@ export default function Topbar({
         <button
           onClick={() => onThemeChange(theme === "light" ? "dark" : "light")}
           title={theme === "light" ? (isVi ? "Chuyển sang chế độ Tối" : "Switch to Dark Mode") : (isVi ? "Chuyển sang chế độ Sáng" : "Switch to Light Mode")}
-          aria-label={theme === "light" ? "Switch to Dark Mode" : "Switch to Light Mode"}
+          aria-label={theme === "light" ? (isVi ? "Chuyển sang chế độ Tối" : "Switch to Dark Mode") : (isVi ? "Chuyển sang chế độ Sáng" : "Switch to Light Mode")}
           style={{
             display: "inline-flex", alignItems: "center", gap: 6,
             padding: "5px 10px", borderRadius: 8, fontSize: 11.5, fontWeight: 600,
@@ -265,7 +265,7 @@ export default function Topbar({
           {theme === "light"
             ? <i className="fa-solid fa-moon" style={{ fontSize: 12, color: "#38bdf8" }} />
             : <i className="fa-solid fa-sun" style={{ fontSize: 12, color: "#f59e0b" }} />}
-          <span>{theme === "light" ? "Dark" : "Light"}</span>
+          <span>{theme === "light" ? (isVi ? "Tối" : "Dark") : (isVi ? "Sáng" : "Light")}</span>
         </button>
 
         {/* Notification Center */}
@@ -643,12 +643,14 @@ export default function Topbar({
               <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--text-1)", whiteSpace: "nowrap", lineHeight: 1.25 }}>
                 {(() => {
                   if (currentUser?.id === "executive" || currentUser?.username === "ceo" || currentUser?.name?.includes("Hương")) return "Hương";
-                  let n = currentUser?.name || "User";
+                  if (currentUser?.id === "it_admin" || currentUser?.username === "admin") return isVi ? "Quản trị" : "SecOps";
+                  let n = currentUser?.name || (isVi ? "Người dùng" : "User");
                   n = n.replace(/\s*\(.*?\)/g, "").trim();
-                  if (ENTERPRISE_ROLES[currentUser?.id]?.name) {
-                    n = ENTERPRISE_ROLES[currentUser.id].name;
+                  const roleCfg = ENTERPRISE_ROLES[currentUser?.id];
+                  if (roleCfg) {
+                    n = (!isVi && roleCfg.nameEn) ? roleCfg.nameEn : (roleCfg.name || n);
                   }
-                  return n.split(" ").slice(-1)[0] || "User";
+                  return n.split(" ").slice(-1)[0] || (isVi ? "Người dùng" : "User");
                 })()}
               </span>
               <span style={{ fontSize: 10.5, color: "var(--text-3)", whiteSpace: "nowrap", lineHeight: 1.2 }}>
@@ -702,7 +704,9 @@ export default function Topbar({
                   <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--text-1)", lineHeight: 1.3, marginBottom: 2 }}>
                     {(currentUser?.id === "executive" || currentUser?.username === "ceo" || currentUser?.name?.includes("Hương"))
                       ? "Trần Thị Thu Hương"
-                      : (currentUser?.name?.includes("(") ? (ENTERPRISE_ROLES[currentUser?.id]?.name || currentUser?.name?.replace(/\s*\(.*?\)/g, "").trim()) : (currentUser?.name || "User"))}
+                      : (!isVi && ENTERPRISE_ROLES[currentUser?.id]?.nameEn)
+                        ? ENTERPRISE_ROLES[currentUser.id].nameEn
+                        : (currentUser?.name?.includes("(") ? (ENTERPRISE_ROLES[currentUser?.id]?.name || currentUser?.name?.replace(/\s*\(.*?\)/g, "").trim()) : (currentUser?.name || (isVi ? "Người dùng" : "User")))}
                   </div>
                   <div style={{ fontSize: 11, color: "var(--text-4)", fontFamily: "var(--f-mono)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginBottom: 6 }}>
                     {currentUser?.email || "huong.tran@graphmind.ai"}
@@ -797,7 +801,7 @@ export default function Topbar({
                       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                         <span style={{ width: 8, height: 8, borderRadius: "50%", background: r.color, flexShrink: 0 }} />
                         <span style={{ fontSize: 12, fontWeight: isCurrent ? 700 : 500, color: isCurrent ? "var(--text-1)" : "var(--text-2)" }}>
-                          {r.name}
+                          {!isVi && r.nameEn ? r.nameEn : r.name}
                         </span>
                       </div>
                       {isCurrent ? (

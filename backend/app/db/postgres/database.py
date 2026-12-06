@@ -72,8 +72,9 @@ async def create_all_tables():
 
         # Migrate role to varchar for users & rbac_permissions, and ensure audit_logs columns (M6 Admin)
         try:
-            await conn.execute(text("ALTER TABLE users ALTER COLUMN role TYPE varchar(50) USING role::varchar;"))
-            await conn.execute(text("ALTER TABLE rbac_permissions ALTER COLUMN role TYPE varchar(50) USING role::varchar;"))
+            async with conn.begin_nested():
+                await conn.execute(text("ALTER TABLE users ALTER COLUMN role TYPE varchar(50) USING role::varchar;"))
+                await conn.execute(text("ALTER TABLE rbac_permissions ALTER COLUMN role TYPE varchar(50) USING role::varchar;"))
         except Exception:
             pass
         await conn.execute(text("ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS actor_id uuid;"))
@@ -91,6 +92,29 @@ async def create_all_tables():
 
         # Migrate knowledge_access_policies (can_upload added in PB48/PB50 / M6 Admin RBAC)
         await conn.execute(text("ALTER TABLE knowledge_access_policies ADD COLUMN IF NOT EXISTS can_upload BOOLEAN NOT NULL DEFAULT FALSE;"))
+
+        # Ensure departments table exists and has canonical departments (referenced by user_admin_api & sop)
+        await conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS departments (
+                department_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                name VARCHAR(100) NOT NULL UNIQUE,
+                description TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+        """))
+        await conn.execute(text("""
+            INSERT INTO departments (department_id, name, description) VALUES
+                ('2e047fa3-7d2b-4225-94c9-b0958e27e36b', 'Ban Giám Đốc', 'Ban Lãnh Đạo C-Suite & Điều Hành'),
+                ('261d512b-1cb6-40ae-966f-50f752622fd8', 'Quản Lý Phòng Ban', 'Khối Quản lý Cấp trung & Trưởng bộ phận'),
+                ('1c51042f-0345-4467-90ca-ef5845822712', 'Công Nghệ Thông Tin', 'Phòng CNTT, Hạ tầng & Quản trị Tri thức (SecOps & LLMOps)'),
+                ('b251c7be-48d6-40df-87bc-d6a6f61c6960', 'Vận Hành & Nghiệp Vụ', 'Chuyên viên Tác nghiệp & Vận hành Doanh nghiệp'),
+                ('6d04d700-56e6-4d50-88b2-6594013fc8cd', 'Sales', 'Phòng Kinh Doanh & Phát Triển Thị Trường'),
+                ('aa7d6633-dc3f-44b3-a5ad-cb2e08f891cd', 'Accounting', 'Phòng Kế Toán & Tài Chính'),
+                ('d62a11b2-b7c2-4280-aa41-408eaa4cf8ba', 'HR', 'Phòng Nhân Sự'),
+                ('dd99cb37-49d1-4543-99c6-f4787dd19a08', 'Legal', 'Phòng Pháp Chế & Hợp Đồng'),
+                ('eafa81ed-53a7-4275-ba0f-f9ac57eb1ce5', 'R&D', 'Phòng Nghiên Cứu & Phát Triển')
+            ON CONFLICT DO NOTHING;
+        """))
 
 
 async def drop_all_tables():
