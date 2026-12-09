@@ -767,6 +767,8 @@ def extract_expiration_date(text: str, filename: str = "") -> Optional[str]:
 def extract_graph_entities(text: str, filename: str) -> Dict[str, Any]:
     """Extract business & legal entities from text for Neo4j Graph ingestion."""
     companies = []
+    _noise_prefixes = ("that ", "which ", "who ", "of ", "the ", "this ", "any ", "such ", "and ", "or ", "with ", "having ", "located ", "organized ", "existing ")
+    _noise_terms = ("agreement", "shall ", "pursuant", "avenue", "street", "boulevard", "suite ", "section ", "principal place", "business at", "hereinafter", "whereas")
     company_patterns = [
         r"(?:Công ty|Tập đoàn|Doanh nghiệp|TNHH|Cổ phần|CP)\s+([A-ZÀ-Ỹa-zà-ỹ0-9\s\.\-]{3,40})",
         r"(?:Company|Corporation|Corp|Ltd|LLC|Inc)\.?\s+([A-Za-z0-9\s\.\-]{3,40})"
@@ -774,8 +776,16 @@ def extract_graph_entities(text: str, filename: str) -> Dict[str, Any]:
     for pat in company_patterns:
         matches = re.findall(pat, text, re.IGNORECASE)
         for m in matches:
-            cleaned = m.strip().rstrip(".,;")
-            if len(cleaned) > 2 and cleaned not in companies:
+            cleaned = " ".join(m.split()).strip(" ,.;:-")
+            low = cleaned.lower()
+            if (
+                len(cleaned) < 3
+                or cleaned[0].isdigit()
+                or low.startswith(_noise_prefixes)
+                or any(t in low for t in _noise_terms)
+            ):
+                continue
+            if cleaned not in companies:
                 companies.append(cleaned[:45])
 
     clauses = []
@@ -1516,23 +1526,24 @@ def process_document_deletion(
     try:
         if qdrant_client.is_connected or qdrant_client.connect():
             from qdrant_client.http import models
-            # Delete exact active point IDs if available
+            # Delete exact active point IDs if available, and scope filter strictly to this doc_id
+            # (never delete by bare filename across other departments sharing the same filename)
+            target_doc_id = doc_node.get("id") or doc_node.get("doc_id")
             if active_point_ids:
                 qdrant_client._client.delete(
                     collection_name=qdrant_client._collection,
                     points_selector=models.PointIdsList(points=active_point_ids)
                 )
-            # Scoped deletion by name/hash
-            qdrant_client._client.delete(
-                collection_name=qdrant_client._collection,
-                points_selector=models.Filter(
-                    should=[
-                        models.FieldCondition(key="contract_name", match=models.MatchValue(value=filename)),
-                        models.FieldCondition(key="source_file", match=models.MatchValue(value=filename)),
-                        models.FieldCondition(key="doc_id", match=models.MatchValue(value=doc_node.get("doc_id", filename))),
-                    ]
+            if target_doc_id:
+                qdrant_client._client.delete(
+                    collection_name=qdrant_client._collection,
+                    points_selector=models.Filter(
+                        should=[
+                            models.FieldCondition(key="doc_id", match=models.MatchValue(value=target_doc_id)),
+                            models.FieldCondition(key="document_id", match=models.MatchValue(value=target_doc_id)),
+                        ]
+                    )
                 )
-            )
             qdrant_removed = True
     except Exception as e:
         logger.warning(f"[Pipeline] Qdrant delete error: {e}")
@@ -1557,9 +1568,17 @@ def process_document_deletion(
     except Exception as e:
         logger.warning(f"[Pipeline] Neo4j delete error: {e}")
 
-    # 6. Update Ingested State
+    # 6. Update Ingested State (scoped to deleted doc_id / storage_path / dept)
+    target_doc_id = doc_node.get("id") or doc_node.get("doc_id")
     initial_len = len(_WATCHER_INGESTED_DOCS)
-    _WATCHER_INGESTED_DOCS = [d for d in _WATCHER_INGESTED_DOCS if d.get("name") != filename and d.get("raw_id") != filename and d.get("id") != filename]
+    _WATCHER_INGESTED_DOCS = [
+        d for d in _WATCHER_INGESTED_DOCS
+        if not (
+            (target_doc_id and d.get("id") == target_doc_id)
+            or d.get("storage_path") == storage_path
+            or (d.get("name") == filename and d.get("deptKey") == dept_key)
+        )
+    ]
     removed_count = initial_len - len(_WATCHER_INGESTED_DOCS)
     _save_json(_DOCS_FILE, _WATCHER_INGESTED_DOCS)
 

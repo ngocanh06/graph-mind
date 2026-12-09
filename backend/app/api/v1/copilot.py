@@ -874,41 +874,28 @@ def format_contract_expiration_response(
     doc_id: str,
     dept: str,
     chunks: List[Dict[str, Any]],
+    expiration_date: Optional[str] = None,
 ) -> str:
     """
     Synthesize an authoritative, grounded expiration and term assessment for a contract.
-    Extracts Expiration Date, Effective Date, Notice Period, and calculates remaining days.
+    Extracts Expiration Date (EN/VI + Neo4j property), Effective Date, Notice Period, and calculates remaining days.
     """
+    from app.modules.m1_data_sync.pipeline import extract_expiration_date, _normalize_date_candidate
+
     full_text = "\n".join(c.get("text", "") for c in chunks)
 
-    # 1. Extract Expiration Date
+    # 1. Extract Expiration Date (Neo4j property -> EN/VI content -> filename)
     exp_date = None
     exp_str = ""
-    # A. From filename
-    m_fn = re.search(r"Expires?_(\d{4}-\d{2}-\d{2})", doc_name, re.IGNORECASE)
-    if m_fn:
-        exp_str = m_fn.group(1)
+    iso_exp = _normalize_date_candidate(expiration_date, prefer_dmy=True) if expiration_date else None
+    if not iso_exp:
+        iso_exp = extract_expiration_date(full_text, doc_name)
+    if iso_exp:
         try:
-            exp_date = datetime.strptime(exp_str, "%Y-%m-%d").date()
+            exp_date = datetime.strptime(iso_exp, "%Y-%m-%d").date()
+            exp_str = exp_date.strftime("%d/%m/%Y")
         except ValueError:
             pass
-
-    # B. From text chunks if not in filename
-    if not exp_date:
-        m_txt = re.search(
-            r"(?:Expiration Date|shall expire on|until)\s*[:\"]?\s*([A-Za-z]+ \d{1,2}, \d{4}|\d{4}-\d{2}-\d{2})",
-            full_text,
-            re.IGNORECASE,
-        )
-        if m_txt:
-            raw_s = m_txt.group(1).strip()
-            for fmt in ["%Y-%m-%d", "%B %d, %Y", "%b %d, %Y"]:
-                try:
-                    exp_date = datetime.strptime(raw_s, fmt).date()
-                    exp_str = raw_s
-                    break
-                except ValueError:
-                    pass
 
     # 2. Extract Effective Date
     eff_str = ""
@@ -972,10 +959,13 @@ def format_contract_expiration_response(
     term_snippet = ""
     for c in chunks:
         t = c.get("text", "")
+        tl = t.lower()
         if "8.1" in t and ("Term" in t or "Expiration" in t):
             term_snippet = t.strip()
             break
-        elif "Expiration Date" in t and "Effective Date" in t:
+        elif ("Expiration Date" in t and "Effective Date" in t) or any(
+            k in tl for k in ["ngày hết hạn", "có hiệu lực đến", "hết hiệu lực", "thời hạn hợp đồng", "expiration date", "shall expire on"]
+        ):
             term_snippet = t.strip()
             break
 
@@ -1790,6 +1780,7 @@ async def ask_copilot(
                 WHERE d.id = $doc_id AND $doc_id <> ''
                 OPTIONAL MATCH (d)-[:BELONGS_TO_DEPT]->(dept:Department)
                 RETURN d.name AS name, d.id AS id, coalesce(dept.name, d.department, 'Chung') AS dept,
+                       d.expirationDate AS expirationDate,
                        coalesce(d.chunksCount, 0) AS chunksCount, elementId(d) AS _id, ['Document'] AS _labels
                 LIMIT 2
             """, {"doc_id": target_doc_id})
@@ -1799,6 +1790,7 @@ async def ask_copilot(
                 WHERE d.name = $name AND $name <> ''
                 OPTIONAL MATCH (d)-[:BELONGS_TO_DEPT]->(dept:Department)
                 RETURN d.name AS name, d.id AS id, coalesce(dept.name, d.department, 'Chung') AS dept,
+                       d.expirationDate AS expirationDate,
                        coalesce(d.chunksCount, 0) AS chunksCount, elementId(d) AS _id, ['Document'] AS _labels
                 LIMIT 2
             """, {"name": active_target_doc})
@@ -1818,6 +1810,7 @@ async def ask_copilot(
                 "document_id": d0.get("id"),
                 "source_file": d0.get("name"),
                 "department": d0.get("dept"),
+                "expirationDate": d0.get("expirationDate"),
                 "snippet": doc_snippet,
                 "is_content_query": is_doc_content_query,
             })
@@ -2293,11 +2286,16 @@ async def ask_copilot(
             used_chunks = []
             skip_p10_check = True
         elif is_doc_expiry_query and (active_target_doc or target_doc_id):
+            target_exp_date = next(
+                (e.get("expirationDate") for e in verified_entities if e.get("expirationDate")),
+                None,
+            )
             answer_text = format_contract_expiration_response(
                 doc_name=target_doc_title,
                 doc_id=target_doc_guid,
                 dept=target_dept,
                 chunks=verified_chunks or ordered_doc_chunks,
+                expiration_date=target_exp_date,
             )
             latency = 0.02
             model_display = f"{llm_client.model} (Contract Lifecycle & Expiry Engine)"
