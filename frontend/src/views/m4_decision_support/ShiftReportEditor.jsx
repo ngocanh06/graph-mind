@@ -13,6 +13,9 @@ const STATUS = {
   SUBMITTED: { vi: "Chờ Trưởng phòng duyệt", en: "Pending review", color: "#d97706" },
   APPROVED: { vi: "Đã duyệt & ký số", en: "Approved", color: "#059669" },
   REJECTED: { vi: "Bị từ chối — cần sửa", en: "Rejected — revise", color: "#dc2626" },
+  ESCALATED: { vi: "Đã đệ trình Ban Giám Đốc", en: "Escalated to Board", color: "#0891b2" },
+  EXEC_APPROVED: { vi: "Ban Giám Đốc đã phê duyệt", en: "Board approved", color: "#047857" },
+  EXEC_REJECTED: { vi: "Ban Giám Đốc từ chối", en: "Board rejected", color: "#b91c1c" },
 };
 
 const esc = (s) =>

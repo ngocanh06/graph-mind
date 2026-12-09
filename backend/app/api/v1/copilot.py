@@ -1210,7 +1210,7 @@ async def ask_copilot(
     is_doc_expiry_query = any(k in q_lower for k in [
         "hết hạn", "sắp hết hạn", "ngày hết hạn", "thời hạn", "hiệu lực", "khi nào hết hạn",
         "hết hiệu lực", "thời hạn hợp đồng", "kéo dài bao lâu", "tái ký", "gia hạn", "hạn hợp đồng",
-        "expiration", "expiry", "expire", "expires", "term and termination"
+        "quá hạn", "đáo hạn", "expiration", "expiry", "expire", "expires", "term and termination"
     ])
     if is_doc_expiry_query:
         is_doc_content_query = False
@@ -1559,10 +1559,13 @@ async def ask_copilot(
     except Exception as e:
         logger.warning(f"[Copilot Gate] Error in document identity gate: {e}")
 
+    is_expiring_list_query = is_doc_expiry_query and not (active_target_doc or target_doc_id)
+
     vector_hits = []
     # 2.1 Route to relevant Qdrant vector collections
-    if is_recent_doc_query:
-        # Bypasses vector search so random text chunks do not pollute recent document retrieval
+    if is_recent_doc_query or is_expiring_list_query:
+        # Bypass vector search so unrelated chunks (e.g. Vietnamese subword drift on all-MiniLM-L6-v2)
+        # cannot pollute deterministic Neo4j inventory/expiry queries
         vector_hits = []
     elif active_target_doc or target_doc_id:
         # STRICT DOCUMENT ISOLATION & SEQUENTIAL EXTRACTION (GraphRAG Document Understanding):
@@ -1839,13 +1842,42 @@ async def ask_copilot(
                     graph_hits.extend(matches)
                     break
 
+        # Enrich cross-domain ERP + Contract Risk queries with verified Neo4j ComplianceReport
+        # when the caller has document/legal access (e.g. Executive, Legal), unless a specific document is targeted.
+        if (
+            is_doc_repo_query
+            and is_business_semantic_query
+            and is_doc_risk_query
+            and not any(
+                gh.get("_id") == "compliance-stats" or "ComplianceReport" in (gh.get("_labels") or [])
+                for gh in graph_hits
+            )
+            and (scope.is_unrestricted or not scope.allowed_resources or "LEGAL" in scope.allowed_resources or "DOCUMENTS" in scope.allowed_resources)
+        ):
+            try:
+                comp_hits = execute_text_to_cypher(
+                    "Báo cáo tuân thủ rủi ro hợp đồng",
+                    session_id=str(session_obj.id) if session_obj else "default",
+                    scope=scope,
+                )
+                for ch in comp_hits:
+                    if not any(g.get("_id") == ch.get("_id") for g in graph_hits):
+                        graph_hits.append(ch)
+            except Exception as e:
+                logger.warning(f"[Copilot] Cross-domain compliance enrichment failed: {e}")
+
         # If query is a system inventory summary or a verified NL2Cypher analytical query,
         # suppress unrelated semantic vector chunks so random contract clauses do not pollute the answer.
-        if any(
+        # For cross-domain queries without a ComplianceReport, keep vector_hits so contract context isn't lost.
+        has_compliance_or_summary = any(
             gh.get("_id") in ["total-documents-summary", "cuad-contracts-summary", "portfolio-breakdown", "compliance-stats"]
             or "DocumentSummary" in (gh.get("_labels") or [])
-            or gh.get("grounded_answer")
+            or "ComplianceReport" in (gh.get("_labels") or [])
             for gh in graph_hits
+        )
+        if has_compliance_or_summary or (
+            not (is_doc_repo_query and is_business_semantic_query)
+            and any(gh.get("grounded_answer") for gh in graph_hits)
         ):
             vector_hits = []
 
@@ -1885,6 +1917,7 @@ async def ask_copilot(
                             "id": r0["id"],
                             "document_id": r0["id"],
                             "source_file": r0["name"],
+                            "department": r0["dept"],
                             "snippet": f"Tài liệu {r0['name']} (Mã: {r0['id']}) thuộc phòng ban {r0['dept']}, đã lập chỉ mục {r0['chunksCount']} đoạn véc-tơ trong kho tri thức."
                         })
                 except Exception:
@@ -2010,7 +2043,7 @@ async def ask_copilot(
     _hit_count = sum(1 for tok in _q_tokens if tok in _vec_corpus)
     _lexical_ok = (not _q_tokens) or (_hit_count / len(_q_tokens) >= 0.25)
 
-    if not has_valid_graph and (top_vec_score < GROUNDING_MIN_SCORE or (not _lexical_ok and top_vec_score < 0.55)):
+    if not is_expiring_list_query and not has_valid_graph and (top_vec_score < GROUNDING_MIN_SCORE or (not _lexical_ok and top_vec_score < 0.55)):
         safe_reply = "Không tìm thấy bằng chứng đủ tin cậy trong kho tri thức để trả lời câu hỏi này."
         blocked_msg = {
             "success": True,
@@ -2071,7 +2104,7 @@ async def ask_copilot(
         return blocked_msg
 
     # 3. Fusion Ranking: Reciprocal Rank Fusion (RRF k=60, top_n=4 for precision & token thrift)
-    fused_results = reciprocal_rank_fusion(vector_hits, graph_hits, k=60, top_n=4)
+    fused_results = reciprocal_rank_fusion(vector_hits, graph_hits, k=60, top_n=25 if is_expiring_list_query else 4)
 
     # 4. Context Synthesis & LLM Generation (PR1 Layer-2 Context Gate)
     raw_chunks = [it["raw"] for it in fused_results if it["type"] == "vector"]
@@ -2087,7 +2120,7 @@ async def ask_copilot(
     )
     requires_grounding = is_factual_contract_query(clean_query) or is_doc_content_query or is_doc_repo_query
     is_grounded = False
-    if (not verified_chunks and not verified_entities) or (requires_grounding and not verified_chunks and not has_verified_erp):
+    if not is_expiring_list_query and ((not verified_chunks and not verified_entities) or (requires_grounding and not verified_chunks and not has_verified_erp)):
         # Zero Retrieval or Missing Evidence for Factual Query: Grounding Refusal without invoking LLM (P10)
         answer_text = "Không tìm thấy bằng chứng đủ tin cậy trong kho tri thức để trả lời câu hỏi này."
         latency = 0.05
@@ -2156,47 +2189,108 @@ async def ask_copilot(
             confidence_score = 100
             used_chunks = []
             used_entities = verified_entities
-        elif is_doc_expiry_query and any(k in q_lower for k in ["sắp hết hạn", "30 ngày", "danh sách", "tìm các", "các hợp đồng"]):
-            # Format comprehensive expiring contracts response (FR42 Alert & Lifecycle)
-            expiring_docs = [e for e in verified_entities if "ExpiringContract" in (e.get("_labels") or []) or "Document" in (e.get("_labels") or [])]
-            if not expiring_docs and verified_entities:
-                expiring_docs = verified_entities[:6]
-            if expiring_docs:
-                today = datetime.now().date()
+        elif is_expiring_list_query:
+            # Format verified expiring/expired contracts directly from Neo4j (FR42 Alert & Lifecycle)
+            from app.api.v1.dashboard import _extract_expiration_date, _clean_partner_name
+            expiring_docs = [e for e in verified_entities if "ExpiringContract" in (e.get("_labels") or [])]
+            today = datetime.now().date()
+            m_days = re.search(r"(\d+)\s*ngày", q_lower)
+            window_days = int(m_days.group(1)) if m_days else 30
+            wants_upcoming = any(k in q_lower for k in ["sắp hết hạn", "sắp đáo hạn", "expiring soon"])
+            wants_expired = any(k in q_lower for k in ["đã hết hạn", "quá hạn", "đã quá hạn", "expired", "overdue"])
+            only_upcoming = wants_upcoming and not wants_expired
+            only_expired = wants_expired and not wants_upcoming
+
+            upcoming, overdue = [], []
+            for ed in expiring_docs:
+                dname = ed.get("name") or ed.get("source_file") or ""
+                exp_dt = _extract_expiration_date(ed.get("expirationDate"), dname)
+                if not exp_dt:
+                    continue
+                d_left = (exp_dt.date() - today).days
+                entry = (d_left, exp_dt.date(), ed)
+                if d_left < 0:
+                    overdue.append(entry)
+                elif d_left <= window_days:
+                    upcoming.append(entry)
+
+            upcoming.sort(key=lambda x: x[0])               # soonest expiry first
+            overdue.sort(key=lambda x: x[0], reverse=True)  # most recently expired first
+            if only_upcoming:
+                displayed = upcoming
+                heading = f"### ⚠️ Danh sách Hợp đồng Sắp Hết Hạn (trong {window_days} ngày tới) trong phạm vi phòng ban:"
+                empty_scope_txt = f"sắp hết hạn trong {window_days} ngày tới"
+            elif only_expired:
+                displayed = overdue
+                heading = "### ❌ Danh sách Hợp đồng Đã Quá Hạn trong phạm vi phòng ban:"
+                empty_scope_txt = "đã quá hạn"
+            else:
+                displayed = upcoming + overdue
+                heading = "### ⚠️ Danh sách Hợp đồng Sắp Hết Hạn & Đã Quá Hạn trong phạm vi phòng ban:"
+                empty_scope_txt = f"sắp hết hạn (trong {window_days} ngày tới) hoặc đã quá hạn"
+
+            if displayed:
                 lines = [
-                    "### ⚠️ Danh sách Hợp đồng Sắp Hết Hạn / Đáo Hạn trong phạm vi phòng ban:",
+                    heading,
                     "",
                     f"Căn cứ dữ liệu đối soát từ đồ thị tri thức Neo4j (tính đến **{today.strftime('%d/%m/%Y')}**):",
-                    ""
+                    "",
                 ]
-                for idx, ed in enumerate(expiring_docs[:6], 1):
-                    dname = ed.get("name") or ed.get("source_file") or "Hợp đồng dịch vụ"
+                for idx, (d_left, exp_d, ed) in enumerate(displayed, 1):
+                    dname = ed.get("name") or ed.get("source_file") or "Hợp đồng"
                     did = ed.get("id") or ed.get("document_id") or f"DOC_{idx}"
-                    dept = ed.get("department") or "Pháp chế (Legal)"
-                    partner = ed.get("partner") or (dname.split("_")[0] if "_" in dname else "Đối tác Doanh nghiệp")
-                    m_exp = re.search(r"Expires?_(\d{4}-\d{2}-\d{2})", dname, re.IGNORECASE)
-                    if m_exp:
-                        exp_d = datetime.strptime(m_exp.group(1), "%Y-%m-%d").date()
-                        d_left = (exp_d - today).days
-                        status_txt = (
-                            f"❌ Đã hết hạn (**{abs(d_left)} ngày trước**, ngày đáo hạn: **{exp_d.strftime('%d/%m/%Y')}**)."
-                            if d_left < 0
-                            else f"⚠️ Sắp hết hạn (Còn **{d_left} ngày**, ngày đáo hạn: **{exp_d.strftime('%d/%m/%Y')}**)."
-                        )
+                    dept = ed.get("department") or "Chưa phân loại"
+                    partner = next(
+                        (p for p in (_clean_partner_name(x) for x in (ed.get("partners") or [])) if p),
+                        None,
+                    )
+                    if d_left < 0:
+                        status_txt = f"❌ Đã quá hạn (**{abs(d_left)} ngày trước**, ngày đáo hạn: **{exp_d.strftime('%d/%m/%Y')}**)."
+                    elif d_left == 0:
+                        status_txt = f"🚨 Hết hạn **hôm nay** (**{exp_d.strftime('%d/%m/%Y')}**)."
                     else:
-                        status_txt = "ℹ️ Hợp đồng trong danh mục theo dõi thời hạn (xem chi tiết điều khoản Term/Expiration trong văn bản gốc)."
+                        status_txt = f"⚠️ Sắp hết hạn (Còn **{d_left} ngày**, ngày đáo hạn: **{exp_d.strftime('%d/%m/%Y')}**)."
+
+                    meta_parts = [f"**Mã hồ sơ:** `{did}`", f"**Phòng ban:** {dept}"]
+                    if partner:
+                        meta_parts.append(f"**Đối tác:** {partner}")
                     lines.append(f"**{idx}. {dname}**")
-                    lines.append(f"- **Mã hồ sơ:** `{did}` | **Phòng ban:** {dept} | **Đối tác:** {partner}")
+                    lines.append(f"- {' | '.join(meta_parts)}")
                     lines.append(f"- **Tình trạng:** {status_txt}")
                     lines.append("")
+                if only_upcoming and overdue:
+                    lines.append(
+                        f"> 💡 *Lưu ý: Hệ thống còn ghi nhận **{len(overdue)} hợp đồng đã quá hạn** — "
+                        'bạn có thể hỏi `"hợp đồng nào đã hết hạn"` để xem chi tiết.*'
+                    )
+                elif only_expired and upcoming:
+                    lines.append(
+                        f"> 💡 *Lưu ý: Hệ thống còn ghi nhận **{len(upcoming)} hợp đồng sắp hết hạn** trong {window_days} ngày tới — "
+                        'bạn có thể hỏi `"hợp đồng nào sắp hết hạn"` để xem chi tiết.*'
+                    )
                 answer_text = "\n".join(lines)
+                used_entities = [ed for _, _, ed in displayed]
+                confidence_score = 100
             else:
-                answer_text = "Hiện tại không phát hiện hợp đồng nào sắp hết hạn trong phạm vi phòng ban của bạn."
+                note = ""
+                if only_upcoming and overdue:
+                    note = (
+                        f"\n\n> 💡 *Lưu ý: Hệ thống hiện ghi nhận **{len(overdue)} hợp đồng đã quá hạn** — "
+                        'bạn có thể hỏi `"hợp đồng nào đã hết hạn"` để xem chi tiết.*'
+                    )
+                elif only_expired and upcoming:
+                    note = (
+                        f"\n\n> 💡 *Lưu ý: Hệ thống hiện ghi nhận **{len(upcoming)} hợp đồng sắp hết hạn** trong {window_days} ngày tới — "
+                        'bạn có thể hỏi `"hợp đồng nào sắp hết hạn"` để xem chi tiết.*'
+                    )
+                answer_text = (
+                    f"Hiện tại không phát hiện hợp đồng nào {empty_scope_txt} trong phạm vi phòng ban của bạn.{note}"
+                )
+                used_entities = []
+                confidence_score = 100
             latency = 0.03
             model_display = f"{llm_client.model} (Contract Expiry & Risk Tracker)"
-            confidence_score = 98
             used_chunks = []
-            used_entities = expiring_docs or verified_entities
             skip_p10_check = True
         elif is_doc_expiry_query and (active_target_doc or target_doc_id):
             answer_text = format_contract_expiration_response(
@@ -2459,9 +2553,16 @@ async def ask_copilot(
 
         # Enforce BR-02 & FR32: Filter/redact citations outside caller's Department Scope
         citations_detail = scope.filter_citations(citations_detail)
+        if not is_grounded:
+            evidence_chips = []
+            citations_detail = []
 
         # Calibrate grounded confidence score (Requirement 4)
-        if not citations_detail and not verified_chunks and not verified_entities:
+        if not is_grounded:
+            confidence_score = 0
+        elif is_expiring_list_query:
+            confidence_score = 100
+        elif not citations_detail and not verified_chunks and not verified_entities:
             confidence_score = 0
         elif any(phrase in answer_text.lower() for phrase in [
             "không tìm thấy bằng chứng", "chưa đủ dữ liệu", "không tìm thấy dữ liệu",

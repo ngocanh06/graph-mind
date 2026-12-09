@@ -98,11 +98,11 @@ def verify_agent_token(authorization: Optional[str] = Header(None, alias="Author
     _verify_agent_key(authorization)
 
 
-def _verify_doc_action_auth(
+async def _verify_doc_action_auth(
     authorization: Optional[str] = Header(None, alias="Authorization"),
     token: Optional[str] = Query(None),
 ) -> Dict[str, Any]:
-    """Requires caller to be an authorized User (JWT Bearer) or valid Agent (API Key)."""
+    """Requires caller to be a valid active User (JWT Bearer verified in DB + RBAC matrix) or valid Agent (API Key)."""
     auth_val = authorization or (f"Bearer {token}" if token else None)
     if not auth_val:
         raise HTTPException(
@@ -112,21 +112,91 @@ def _verify_doc_action_auth(
     auth_clean = auth_val.strip()
     expected_bearer = f"Bearer {VALID_AGENT_API_KEY}"
     if hmac.compare_digest(auth_clean, expected_bearer) or hmac.compare_digest(auth_clean, VALID_AGENT_API_KEY):
-        return {"type": "agent", "role": "admin"}
+        return {"type": "agent", "role": "it_admin", "is_admin": True, "permissions_by_resource": {}}
 
     raw_token = auth_val[7:] if auth_val.startswith("Bearer ") else auth_val
     try:
+        import uuid as _uuid
+        from sqlalchemy import select
         from app.core.security import decode_access_token
+        from app.db.postgres.database import AsyncSessionLocal
+        from app.db.postgres.models.user import User
+        from app.modules.m6_admin_security.rbac import canonical_role, is_system_admin
+        from app.modules.m6_admin_security.rbac_matrix_service import get_user_knowledge_permissions
+        from app.modules.m6_admin_security.session_service import get_active_jti, assert_jti_active
     except ImportError:
+        import uuid as _uuid
+        from sqlalchemy import select
         from core.security import decode_access_token
-    payload = decode_access_token(raw_token)
-    if payload and "sub" in payload:
-        return {"type": "user", "sub": payload["sub"], "role": payload.get("role", "standard")}
+        from db.postgres.database import AsyncSessionLocal
+        from db.postgres.models.user import User
+        from modules.m6_admin_security.rbac import canonical_role, is_system_admin
+        from modules.m6_admin_security.rbac_matrix_service import get_user_knowledge_permissions
+        from modules.m6_admin_security.session_service import get_active_jti, assert_jti_active
 
-    raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Phiên làm việc không hợp lệ hoặc đã hết hạn."
-    )
+    payload = decode_access_token(raw_token)
+    if not payload or "sub" not in payload:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Phiên làm việc không hợp lệ hoặc đã hết hạn."
+        )
+
+    try:
+        uid = _uuid.UUID(str(payload["sub"]))
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token subject không hợp lệ.")
+
+    async with AsyncSessionLocal() as db:
+        res = await db.execute(select(User).where(User.user_id == uid, User.deleted_at.is_(None)))
+        user = res.scalar_one_or_none()
+        if not user:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Tài khoản không tồn tại trong hệ thống.")
+        if not user.is_active or getattr(user, "status", "active") == "locked":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Tài khoản đã bị khóa, liên hệ quản trị viên.")
+        token_jti = payload.get("jti")
+        if token_jti:
+            stored_jti = await get_active_jti(db, uid)
+            assert_jti_active(stored_jti, token_jti)
+        perms = await get_user_knowledge_permissions(user, db)
+        return {
+            "type": "user",
+            "sub": str(user.user_id),
+            "role": canonical_role(user),
+            "is_admin": is_system_admin(user),
+            "permissions_by_resource": perms.permissions_by_resource,
+        }
+
+
+def _assert_doc_action_permission(auth_ctx: Dict[str, Any], canonical_dept: str, action: str) -> None:
+    """Enforces Granular RBAC Matrix (can_upload / can_edit) and Department Scope on document write/delete endpoints."""
+    if auth_ctx.get("type") == "agent" or auth_ctx.get("is_admin"):
+        return
+    try:
+        from app.core.rbac import FOLDER_TO_RESOURCE
+    except ImportError:
+        from core.rbac import FOLDER_TO_RESOURCE
+    res_type = FOLDER_TO_RESOURCE.get((canonical_dept or "").strip().lower(), (canonical_dept or "").strip().upper())
+    cell = (auth_ctx.get("permissions_by_resource") or {}).get(res_type) or {}
+    if not cell.get("can_query"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Truy cập bị từ chối: Vai trò [{auth_ctx.get('role')}] không có quyền thao tác phòng ban [{res_type}] (RBAC).",
+        )
+    if action == "upload" and not cell.get("can_upload"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Truy cập bị từ chối: Vai trò [{auth_ctx.get('role')}] không có quyền Tải lên (can_upload) ở phòng ban [{res_type}].",
+        )
+    if action in ("edit", "delete") and not cell.get("can_edit"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Truy cập bị từ chối: Vai trò [{auth_ctx.get('role')}] không có quyền Biên tập (can_edit) ở phòng ban [{res_type}].",
+        )
+    if action == "delete" and auth_ctx.get("role") not in ("it_admin", "knowledge_manager"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Chỉ Quản trị viên (Admin) hoặc Trưởng phòng có quyền Biên tập mới được xóa tài liệu.",
+        )
 
 
 def _sanitize_filename(filename: str) -> str:
@@ -232,6 +302,7 @@ async def upload_document_to_central_storage(
     content_bytes = b"".join(chunks)
 
     canonical_dept = resolve_canonical_dept(department)
+    _assert_doc_action_permission(auth_ctx, canonical_dept, "upload")
 
     # Kiểm tra trùng lặp tên hoặc nội dung trong kho tài liệu
     is_duplicate, refusal_reason = await check_document_duplicate(
@@ -343,6 +414,7 @@ def api_rename_document(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
     dept = resolve_canonical_dept(payload.department)
+    _assert_doc_action_permission(auth_ctx, dept, "edit")
     old_path = f"/data/{dept}/{safe_old}"
     new_path = f"/data/{dept}/{safe_new}"
 
@@ -423,6 +495,7 @@ async def api_replace_document(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
     dept = resolve_canonical_dept(department)
+    _assert_doc_action_permission(auth_ctx, dept, "edit")
     ext = os.path.splitext(safe_name)[1].lower()
     max_upload_bytes = 10 * 1024 * 1024 if ext == ".txt" else MAX_UPLOAD_SIZE
     chunk_size = 64 * 1024
@@ -497,6 +570,7 @@ def api_delete_document(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
     dept = resolve_canonical_dept(payload.department)
+    _assert_doc_action_permission(auth_ctx, dept, "delete")
     storage_path = f"/data/{dept}/{safe_name}"
 
     with acquire_ingestion_transaction_locks(storage_path, safe_name):

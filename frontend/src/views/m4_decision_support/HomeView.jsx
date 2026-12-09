@@ -176,32 +176,37 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
   };
 
   const [liveContracts, setLiveContracts] = useState([]);
+  const [assignedSummary, setAssignedSummary] = useState(null);
+  const [liveSalesAlerts, setLiveSalesAlerts] = useState([]);
   const [liveRiskSummary, setLiveRiskSummary] = useState(null);
   const [isLoadingLive, setIsLoadingLive] = useState(true);
 
   const userName = currentUser?.name || (isStandardSales ? "Nguyễn V. Nam" : (isVi ? "Tổng Giám Đốc" : "Executive Director"));
 
-  // Truy vấn dữ liệu thực tế từ Qdrant & Neo4j backend
+  // Truy vấn dữ liệu thực tế theo RBAC từ Neo4j backend
   useEffect(() => {
     let active = true;
     setIsLoadingLive(true);
+    const dept = currentUser?.department || "Kinh doanh";
     Promise.all([
-      fetchAssignedContracts(role, "Kinh doanh", 6),
-      fetchRiskAlerts(role, "Kinh doanh")
+      fetchAssignedContracts(role, dept, 6),
+      fetchRiskAlerts(currentUser || role, dept)
     ]).then(([contractsRes, riskRes]) => {
       if (!active) return;
-      if (contractsRes && contractsRes.success && contractsRes.data?.length > 0) {
-        setLiveContracts(contractsRes.data);
+      if (contractsRes && contractsRes.success) {
+        setLiveContracts(Array.isArray(contractsRes.data) ? contractsRes.data : []);
+        setAssignedSummary(contractsRes.summary || null);
       }
       if (riskRes && riskRes.success) {
-        setLiveRiskSummary(riskRes.summary);
+        setLiveSalesAlerts(Array.isArray(riskRes.data) ? riskRes.data : []);
+        setLiveRiskSummary(riskRes.summary || null);
       }
       setIsLoadingLive(false);
     }).catch(() => {
       if (active) setIsLoadingLive(false);
     });
     return () => { active = false; };
-  }, [role]);
+  }, [role, currentUser]);
 
   useEffect(() => {
     fetchRecentActivities(6).then((res) => {
@@ -237,7 +242,13 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
     }
   };
 
-  const contractsToRender = liveContracts.length > 0 ? liveContracts : SALES_CONTRACTS;
+  const contractsToRender = liveContracts;
+  const isSalesOrderMode = contractsToRender.length === 0 || contractsToRender[0]?.itemType === "sales_order";
+  const topPipelineVal = assignedSummary?.total_value
+    ? `$${(assignedSummary.total_value / 1e6).toFixed(2)}M USD`
+    : "—";
+  const salesAlertCount = liveSalesAlerts.length;
+  const topSalesAlertText = liveSalesAlerts.slice(0, 2).map((a) => a.title).join(" • ");
 
   // =========================================================================
   // GIAO DIỆN PHÂN QUYỀN: BÀN LÀM VIỆC NHÂN VIÊN KINH DOANH (STANDARD USER)
@@ -383,33 +394,33 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
             }}
           >
             <StatCard
-              title={isVi ? "Doanh số ca / Khu vực" : "Assigned Sales Pipeline"}
-              value="$2.05M USD"
-              change="+8.2%"
+              title={isVi ? "Giá trị Top đơn hàng phụ trách" : "Top Assigned Orders Value"}
+              value={topPipelineVal}
+              change={isVi ? "Dữ liệu Neo4j" : "Live Neo4j"}
               isPositive={true}
-              subtext={isVi ? "3 đối tác doanh nghiệp VIP" : "3 key enterprise clients"}
+              subtext={isVi ? `${assignedSummary?.unique_customers ?? 0} khách hàng doanh nghiệp` : `${assignedSummary?.unique_customers ?? 0} enterprise customers`}
               icon="fa-solid fa-wallet"
               iconColor="#0891b2"
               iconBg="rgba(8, 145, 178, 0.09)"
-              onClick={() => onNavigate("documents")}
+              onClick={() => onNavigate("search")}
             />
             <StatCard
-              title={isVi ? "Hợp đồng Phụ trách" : "Managed Contracts"}
-              value={liveContracts.length > 0 ? `${liveContracts.length} hợp đồng` : "3 hợp đồng"}
-              change={isVi ? "Đang hiệu lực" : "Active"}
-              isPositive={true}
-              subtext={isVi ? "Aduro Biotech, Atento, LinkPlus" : "Aduro Biotech, Atento, LinkPlus"}
-              icon="fa-solid fa-file-contract"
+              title={isVi ? (isSalesOrderMode ? "Đơn hàng trọng điểm" : "Hợp đồng Phụ trách") : (isSalesOrderMode ? "Key Sales Orders" : "Managed Contracts")}
+              value={isVi ? `${contractsToRender.length} ${isSalesOrderMode ? "đơn hàng" : "hợp đồng"}` : `${contractsToRender.length} ${isSalesOrderMode ? "orders" : "contracts"}`}
+              change={assignedSummary?.urgent_count ? (isVi ? `${assignedSummary.urgent_count} cần rà soát` : `${assignedSummary.urgent_count} to review`) : (isVi ? "Ổn định" : "Healthy")}
+              isPositive={!assignedSummary?.urgent_count}
+              subtext={isVi ? "Phạm vi dữ liệu phòng Kinh doanh" : "Scoped to Sales Department"}
+              icon="fa-solid fa-file-invoice-dollar"
               iconColor="#059669"
               iconBg="rgba(5, 150, 105, 0.09)"
-              onClick={() => onNavigate("documents")}
+              onClick={() => onNavigate("search")}
             />
             <StatCard
-              title={isVi ? "Cảnh báo Điều khoản" : "Contract Risk Alerts"}
-              value="2 cảnh báo"
-              change={isVi ? "Cần rà soát" : "Needs Review"}
-              isPositive={false}
-              subtext={isVi ? "Thiếu giới hạn trách nhiệm & chấm dứt" : "Missing liability cap & termination"}
+              title={isVi ? "Cảnh báo Rủi ro Kinh doanh" : "Sales Risk Alerts"}
+              value={isVi ? `${salesAlertCount} cảnh báo` : `${salesAlertCount} alerts`}
+              change={salesAlertCount > 0 ? (isVi ? "Cần rà soát" : "Needs Review") : (isVi ? "An toàn" : "Clear")}
+              isPositive={salesAlertCount === 0}
+              subtext={liveRiskSummary?.negativeMarginOrders ? (isVi ? `${liveRiskSummary.negativeMarginOrders.toLocaleString()} đơn bán dưới giá vốn` : `${liveRiskSummary.negativeMarginOrders.toLocaleString()} below-cost orders`) : (isVi ? "Giá vốn, chiết khấu & doanh số VIP" : "Margin, discount & VIP revenue")}
               icon="fa-solid fa-triangle-exclamation"
               iconColor="#d97706"
               iconBg="rgba(217, 119, 6, 0.09)"
@@ -451,12 +462,10 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
             </div>
             <div>
               <div style={{ fontSize: "14px", fontWeight: 700, color: "#991B1B" }}>
-                {isVi ? "2 Cảnh báo rủi ro phòng Kinh doanh cần xử lý trong ca" : "2 Sales Risk Alerts Require Attention"}
+                {isVi ? `${salesAlertCount} Cảnh báo rủi ro phòng Kinh doanh cần xử lý` : `${salesAlertCount} Sales Risk Alerts Require Attention`}
               </div>
               <div style={{ fontSize: "12.5px", color: "var(--text-2, #334155)", marginTop: "2px" }}>
-                {isVi
-                  ? "HĐ #087 (Viễn thông Alpha) hết hạn sau 5 ngày & Khách hàng Cơ khí Đông Nam giảm 30% đơn hàng."
-                  : "Contract #087 (Alpha Telecom) expires in 5 days & Dong Nam Mechanics dropped orders by 30%."}
+                {topSalesAlertText || (isVi ? "Không có cảnh báo bất thường tồn đọng trong phạm vi phòng Kinh doanh." : "No active anomalies in Sales scope.")}
               </div>
             </div>
           </div>
@@ -480,23 +489,23 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
           </div>
         </div>
 
-        {/* ── SECTION 3: DANH SÁCH HỢP ĐỒNG PHÒNG KINH DOANH PHỤ TRÁCH ── */}
+        {/* ── SECTION 3: DANH SÁCH ĐƠN HÀNG / HỢP ĐỒNG TRONG PHẠM VI PHÂN QUYỀN ── */}
         <div style={{ marginBottom: "32px" }}>
           <Card
             title={
               <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                <span>{isVi ? "Danh sách Hợp đồng Khách hàng phụ trách" : "Assigned Client Contracts"}</span>
+                <span>{isVi ? (isSalesOrderMode ? "Danh sách Đơn hàng Khách hàng phụ trách" : "Danh sách Hợp đồng Pháp chế") : (isSalesOrderMode ? "Assigned Client Sales Orders" : "Assigned Legal Contracts")}</span>
                 {liveContracts.length > 0 && (
                   <span style={{ fontSize: "11px", fontWeight: 700, color: "#059669", background: "rgba(16,185,129,0.1)", padding: "2px 8px", borderRadius: "999px", border: "1px solid rgba(16,185,129,0.25)" }}>
-                    ● Live Neo4j & Qdrant
+                    ● Live Neo4j
                   </span>
                 )}
               </div>
             }
             subtitle={
               isVi
-                ? "Dữ liệu hợp đồng CUAD & đối tác CRM AdventureWorks thật từ Qdrant Vector DB và Neo4j Graph DB."
-                : "Live CUAD contracts & AdventureWorks CRM partners from Qdrant Vector DB and Neo4j Graph DB."
+                ? (isSalesOrderMode ? "Dữ liệu đơn hàng & khách hàng thực tế thuộc phòng Kinh doanh trên đồ thị tri thức Neo4j." : "Hợp đồng pháp lý thuộc phạm vi phân quyền trên Neo4j.")
+                : (isSalesOrderMode ? "Live Sales orders & customers scoped to your department from Neo4j." : "Live Legal contracts scoped to your role from Neo4j.")
             }
             actions={
               <Button
@@ -514,10 +523,10 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
               <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "13px" }}>
                 <thead>
                   <tr style={{ background: "var(--surface-2, #F8FAFC)", borderBottom: "1px solid var(--border-subtle, #E2E8F0)", color: "var(--text-3, #64748B)", fontSize: "11px", fontWeight: 700, textTransform: "uppercase" }}>
-                    <th style={{ padding: "12px 18px" }}>{isVi ? "Mã & Tên Hợp đồng" : "Contract & ID"}</th>
+                    <th style={{ padding: "12px 18px" }}>{isVi ? (isSalesOrderMode ? "Mã & Đơn hàng" : "Mã & Tên Hợp đồng") : (isSalesOrderMode ? "Order & ID" : "Contract & ID")}</th>
                     <th style={{ padding: "12px 18px" }}>{isVi ? "Khách hàng / Đối tác" : "Customer / Client"}</th>
-                    <th style={{ padding: "12px 18px" }}>{isVi ? "Giá trị Hợp đồng" : "Value"}</th>
-                    <th style={{ padding: "12px 18px" }}>{isVi ? "Thời hạn" : "Expiry"}</th>
+                    <th style={{ padding: "12px 18px" }}>{isVi ? "Giá trị" : "Value"}</th>
+                    <th style={{ padding: "12px 18px" }}>{isVi ? (isSalesOrderMode ? "Ngày đặt hàng" : "Cập nhật") : (isSalesOrderMode ? "Order Date" : "Updated")}</th>
                     <th style={{ padding: "12px 18px" }}>{isVi ? "Tình trạng rủi ro" : "Risk Status"}</th>
                     <th style={{ padding: "12px 18px", textAlign: "center" }}>{isVi ? "Thao tác" : "Action"}</th>
                   </tr>
@@ -526,11 +535,15 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
                   {contractsToRender.map((contract, idx) => {
                     const isCritical = contract.status === "critical";
                     const isWarning = contract.status === "warning";
+                    const openDetail = () =>
+                      contract.itemType === "sales_order"
+                        ? onNavigate("copilot", isVi ? `Phân tích chi tiết đơn hàng #${contract.orderId} của khách hàng ${contract.customer} (${contract.value})` : `Analyze Order #${contract.orderId} for ${contract.customer} (${contract.value})`)
+                        : onNavigate("documents", contract.docId || contract.id);
                     return (
                       <tr
                         key={contract.id}
                         style={{
-                          borderBottom: idx < SALES_CONTRACTS.length - 1 ? "1px solid var(--border-subtle, #EDF2F7)" : "none",
+                          borderBottom: idx < contractsToRender.length - 1 ? "1px solid var(--border-subtle, #EDF2F7)" : "none",
                           background: isCritical ? "rgba(239,68,68,0.02)" : "transparent",
                           transition: "background 0.15s ease",
                         }}
@@ -550,8 +563,8 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
                                 flexShrink: 0,
                                 cursor: "pointer",
                               }}
-                              onClick={() => onNavigate("documents", contract.docId || contract.id)}
-                              title={isVi ? "Xem văn bản gốc" : "View raw document"}
+                              onClick={openDetail}
+                              title={isVi ? "Xem chi tiết" : "View details"}
                             >
                               <i className="fa-solid fa-file-lines" style={{ fontSize: 16 }} />
                             </div>
@@ -562,12 +575,11 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
                                   color: "var(--text-1, #0F172A)",
                                   cursor: "pointer",
                                 }}
-                                onClick={() => onNavigate("documents", contract.docId || contract.id)}
+                                onClick={openDetail}
                                 onMouseEnter={(e) => (e.currentTarget.style.color = "var(--brand, #0891b2)")}
                                 onMouseLeave={(e) => (e.currentTarget.style.color = "var(--text-1, #0F172A)")}
-                                title={isVi ? "Xem chi tiết file PDF hợp đồng" : "View contract PDF details"}
                               >
-                                {isVi ? contract.nameVi : contract.nameEn}
+                                {isVi ? contract.nameVi : (contract.nameEn || contract.name)}
                               </div>
                               <span style={{ fontSize: "11px", fontFamily: "var(--f-mono)", color: "var(--text-3, #64748B)" }}>
                                 ID: {contract.id}
@@ -593,9 +605,11 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
                           <div style={{ fontWeight: 600, color: isCritical ? "#DC2626" : "var(--text-1, #0F172A)" }}>
                             {contract.expiryDate}
                           </div>
-                          <span style={{ fontSize: "11.5px", color: isCritical ? "#DC2626" : isWarning ? "#D97706" : "var(--text-3, #64748B)" }}>
-                            {isVi ? `Còn ${contract.daysLeft} ngày` : `${contract.daysLeft} days remaining`}
-                          </span>
+                          {contract.daysLeft != null && (
+                            <span style={{ fontSize: "11.5px", color: isCritical ? "#DC2626" : isWarning ? "#D97706" : "var(--text-3, #64748B)" }}>
+                              {isVi ? `Còn ${contract.daysLeft} ngày` : `${contract.daysLeft} days remaining`}
+                            </span>
+                          )}
                         </td>
 
                         <td style={{ padding: "14px 18px" }}>
@@ -613,7 +627,7 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
                             }}
                           >
                             <span style={{ width: 6, height: 6, borderRadius: "50%", background: "currentColor" }}></span>
-                            {isVi ? contract.statusLabelVi : contract.statusLabelEn}
+                            {isVi ? contract.statusLabelVi : (contract.statusLabelEn || contract.statusLabelVi)}
                           </span>
                         </td>
 
@@ -622,7 +636,7 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
                             <Button
                               variant="secondary"
                               size="sm"
-                              onClick={() => onNavigate("documents", contract.docId || contract.id)}
+                              onClick={openDetail}
                             >
                               {isVi ? "Xem chi tiết" : "View Details"}
                             </Button>
@@ -630,8 +644,8 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
                               variant="ghost"
                               size="sm"
                               icon="fa-solid fa-robot"
-                              onClick={() => onNavigate("copilot")}
-                              title={isVi ? "Hỏi Copilot về hợp đồng này" : "Ask Copilot about this contract"}
+                              onClick={() => onNavigate("copilot", isVi ? `Phân tích rủi ro cho ${contract.nameVi} (${contract.customer})` : `Analyze risks for ${contract.nameEn || contract.name} (${contract.customer})`)}
+                              title={isVi ? "Hỏi Copilot" : "Ask Copilot"}
                             >
                               Copilot
                             </Button>

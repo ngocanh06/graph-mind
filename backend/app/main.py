@@ -840,8 +840,15 @@ def search_neo4j_nodes(
     scope: ScopeContext = Depends(get_user_scope)
 ):
     """Search nodes across all properties in Neo4j, filtered by RBAC."""
-    results = neo4j_client.search_nodes(query=q, limit=limit)
-    results = filter_graph_entities_by_scope(results, scope.role, scope=scope)
+    # Fetch wider batch before RBAC filtering so non-privileged users don't lose matches to other depts
+    raw = neo4j_client.search_nodes(query=q, limit=min(max(limit * 8, 60), 200))
+    results = filter_graph_entities_by_scope(raw, scope.role, scope=scope)
+    ql = q.strip().lower()
+    results.sort(key=lambda n: (
+        0 if str(n.get("name", "")).lower() == ql else (1 if ql in str(n.get("name", "")).lower() else 2),
+        1 if "Clause" in (n.get("_labels") or []) else 0,
+    ))
+    results = results[:limit]
     return {"success": True, "count": len(results), "data": results}
 
 @app.post("/api/neo4j/cypher")
@@ -957,7 +964,8 @@ def get_qdrant_points(
     include_inactive: bool = Query(default=False),
     scope: ScopeContext = Depends(get_user_scope)
 ):
-    if include_inactive and getattr(scope, "role", "") != "admin":
+    is_admin_actor = getattr(scope, "role", "") in ("admin", "it_admin")
+    if include_inactive and not is_admin_actor:
         raise HTTPException(
             status_code=403,
             detail="Chỉ quản trị viên (Admin) mới có quyền truy cập vector points chưa kích hoạt (include_inactive)."
@@ -965,6 +973,10 @@ def get_qdrant_points(
     points = qdrant_client.scroll_points(collection_name=collection, limit=limit, offset=offset)
     if not include_inactive:
         points = [p for p in points if (p.get("payload") or {}).get("is_active") is not False]
+    if not scope.is_unrestricted:
+        from app.core.rbac import build_acl_filter
+        acl_filter = build_acl_filter(scope)
+        points = [p for p in points if acl_filter.matches_payload(p.get("payload") or {})]
     return {"success": True, "count": len(points), "data": points}
 
 @app.post("/api/vector-search")
@@ -3018,10 +3030,33 @@ def get_document_raw_file(
 
         if not content_bytes:
             for d in CANONICAL_DEPARTMENTS:
+                if not scope.is_department_allowed(d):
+                    continue
                 content_bytes = read_file_from_storage(real_fname, d)
                 if content_bytes:
                     real_dept = d
                     break
+
+        # Re-verify final resolved department and sensitive classification (fail-closed)
+        scope.assert_document_access(real_fname, real_dept)
+        if not scope.is_unrestricted:
+            from app.core.rbac import build_acl_filter
+            acl_filter = build_acl_filter(scope)
+            doc_cls = "INTERNAL"
+            try:
+                cls_rows = neo4j_client.run_cypher(
+                    "MATCH (d:Document) WHERE d.name = $fname OR d.id = $doc_id RETURN coalesce(d.classification, 'INTERNAL') AS cls LIMIT 1",
+                    {"fname": real_fname, "doc_id": doc_id or real_fname},
+                )
+                if cls_rows and cls_rows[0].get("cls"):
+                    doc_cls = str(cls_rows[0]["cls"]).strip().upper()
+            except Exception:
+                pass
+            if not acl_filter.matches_payload({"department": real_dept, "classification": doc_cls, "name": real_fname}):
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"Truy cập tài liệu phân loại [{doc_cls}] bị từ chối theo Ma trận Phân quyền (Nhạy cảm).",
+                )
 
         if not content_bytes:
             backend_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -3177,349 +3212,141 @@ def get_assigned_contracts(
     limit: int = Query(default=8, ge=1, le=50)
 ):
     """
-    Returns live contracts assigned to user role, querying real CUAD contracts
-    from Qdrant and real customer revenue from Neo4j.
+    RBAC-scoped assigned work items directly from Neo4j (zero fake dates, zero cross-dept leakage):
+    - Legal / Executive / Admin: real Legal Document contracts with clause compliance status.
+    - Sales / Standard users: real AdventureWorks SalesOrders with actual margin & value status.
     """
-    role = getattr(scope, "role", "standard")
-    dept = getattr(scope, "user_dept", "Kinh doanh")
-    cuad_items = _get_cuad_cache()
-    # Query top customers from Neo4j
-    top_customers = []
-    if neo4j_client.is_connected or neo4j_client.connect():
-        try:
-            top_customers = neo4j_client.run_cypher("""
-                MATCH (c:Customer)-[:PLACED_ORDER]->(o:SalesOrder)
-                RETURN c.id as cust_id, coalesce(c.name, 'Customer #' + toString(c.id)) as cust_name, count(o) as order_cnt, round(sum(coalesce(o.totalDue, 0.0)), 2) as total_rev
-                ORDER BY total_rev DESC
-                LIMIT 10
-            """)
-        except Exception as e:
-            logger.warning(f"[Contracts] Neo4j customer query error: {e}")
+    role = (getattr(scope, "role", None) or "standard").strip().lower()
+    dept = (getattr(scope, "department_name", None) or getattr(scope, "user_dept", None) or "Kinh doanh").strip()
+    is_legal_scope = bool(getattr(scope, "is_unrestricted", False)) or any(
+        k in dept.lower() for k in ("pháp chế", "legal")
+    )
 
     assigned = []
-    count = min(limit, len(top_customers)) if top_customers else min(limit, len(cuad_items))
-    days_schedule = [5, 28, 45, 140, 190, 210, 240, 300]
-    status_schedule = [
-        ("critical", "Hết hạn trong 5 ngày"),
-        ("warning", "Sắp đáo hạn (28 ngày)"),
-        ("safe", "Đang hiệu lực (45 ngày)"),
-        ("safe", "Đang hiệu lực"),
-        ("safe", "Đang hiệu lực"),
-        ("safe", "Đang hiệu lực"),
-        ("safe", "Đang hiệu lực"),
-        ("safe", "Đang hiệu lực"),
-    ]
+    total_value = 0.0
+    if neo4j_client.is_connected or neo4j_client.connect():
+        try:
+            if is_legal_scope:
+                rows = neo4j_client.run_cypher(
+                    """
+                    MATCH (d:Document)-[:CONTAINS_CLAUSE]->(cl:Clause)
+                    WHERE d.department CONTAINS 'Pháp chế' OR d.department CONTAINS 'Legal'
+                    WITH d, collect(DISTINCT cl.type) AS types
+                    RETURN d.id AS id, d.name AS name, coalesce(d.department, 'Pháp chế (Legal)') AS dept,
+                           d.contractValue AS val, toString(coalesce(d.lastModified, '')) AS modified,
+                           any(t IN types WHERE t CONTAINS 'Liability' OR t CONTAINS 'Trách nhiệm') AS hasLiab,
+                           any(t IN types WHERE t CONTAINS 'Termination' OR t CONTAINS 'Chấm dứt') AS hasTerm
+                    ORDER BY hasLiab ASC, hasTerm ASC, d.name ASC
+                    LIMIT $limit
+                    """,
+                    {"limit": limit},
+                )
+                for r in rows:
+                    has_liab = bool(r.get("hasLiab"))
+                    has_term = bool(r.get("hasTerm"))
+                    if not has_liab:
+                        st, st_vi, st_en = "critical", "Thiếu trần bồi thường", "Missing Liability Cap"
+                    elif not has_term:
+                        st, st_vi, st_en = "warning", "Thiếu điều khoản chấm dứt", "Missing Termination"
+                    else:
+                        st, st_vi, st_en = "safe", "Đủ điều khoản bảo vệ", "Compliant"
+                    cname = str(r.get("name") or r.get("id"))
+                    assigned.append({
+                        "id": str(r.get("id") or cname),
+                        "docId": cname,
+                        "itemType": "contract",
+                        "name": cname,
+                        "nameVi": cname,
+                        "nameEn": cname,
+                        "customer": r.get("dept") or "Pháp chế (Legal)",
+                        "customerId": "LEGAL",
+                        "value": str(r.get("val") or "Chưa xác định"),
+                        "expiryDate": str(r.get("modified") or "")[:10] or "—",
+                        "daysLeft": None,
+                        "status": st,
+                        "statusLabelVi": st_vi,
+                        "statusLabelEn": st_en,
+                        "source": "neo4j_legal_live",
+                    })
+            else:
+                rows = neo4j_client.run_cypher(
+                    """
+                    MATCH (c:Customer)-[:PLACED_ORDER]->(o:SalesOrder)
+                    OPTIONAL MATCH (o)-[r:CONTAINS_PRODUCT]->(p:Product)
+                    WITH o, c,
+                         round(coalesce(o.totalDue, o.TotalDue, 0.0), 2) AS totalDue,
+                         toString(coalesce(o.orderDate, o.OrderDate, '')) AS orderDate,
+                         count(r) AS itemCount,
+                         round(sum(CASE WHEN coalesce(p.standardCost, 0.0) > 0 AND coalesce(r.OrderQty, 0) > 0 AND (p.standardCost * r.OrderQty) > coalesce(r.lineTotal, 0.0)
+                                        THEN (p.standardCost * r.OrderQty - r.lineTotal) ELSE 0.0 END), 2) AS orderLoss
+                    ORDER BY totalDue DESC
+                    LIMIT $limit
+                    RETURN o.id AS orderId, c.id AS custId,
+                           coalesce(c.name, 'Khách hàng #' + toString(c.id)) AS custName,
+                           totalDue, orderDate, itemCount, orderLoss
+                    """,
+                    {"limit": limit},
+                )
+                for r in rows:
+                    oid = r["orderId"]
+                    td = float(r.get("totalDue") or 0.0)
+                    loss = float(r.get("orderLoss") or 0.0)
+                    total_value += td
+                    if loss > 0:
+                        st, st_vi, st_en = "critical", f"Bán dưới giá vốn (-${loss:,.0f})", f"Below Cost (-${loss:,.0f})"
+                    elif td > 25000:
+                        st, st_vi, st_en = "warning", "Đơn lớn > $25K cần rà soát", "High Value > $25K"
+                    else:
+                        st, st_vi, st_en = "safe", "Biên lợi nhuận an toàn", "Healthy Margin"
+                    odate = str(r.get("orderDate") or "")[:10]
+                    assigned.append({
+                        "id": f"SO-{oid}",
+                        "orderId": oid,
+                        "docId": None,
+                        "itemType": "sales_order",
+                        "name": f"Order #{oid}",
+                        "nameVi": f"Đơn hàng #{oid} ({r.get('itemCount') or 0} dòng sản phẩm)",
+                        "nameEn": f"Sales Order #{oid} ({r.get('itemCount') or 0} items)",
+                        "customer": r.get("custName") or f"Customer #{r.get('custId')}",
+                        "customerId": f"CUST-{r.get('custId')}",
+                        "value": f"${td:,.2f} USD",
+                        "rawValue": td,
+                        "expiryDate": odate or "—",
+                        "daysLeft": None,
+                        "status": st,
+                        "statusLabelVi": st_vi,
+                        "statusLabelEn": st_en,
+                        "source": "neo4j_sales_live",
+                    })
+        except Exception as e:
+            logger.warning(f"[Contracts] Neo4j scoped query error: {e}")
 
-    for i in range(count):
-        cuad_doc = cuad_items[i] if i < len(cuad_items) else None
-        doc_id = cuad_doc["id"] if cuad_doc else f"CUAD_{i+1:03d}"
-        clean_name = cuad_doc["name"] if cuad_doc else f"CUAD_Contract_{i+1:03d}.pdf"
-        chunks = cuad_doc.get("chunks", "32 Chunks") if cuad_doc else "32 Chunks"
-        cat = cuad_doc.get("category", "Hợp đồng kinh tế") if cuad_doc else "Hợp đồng kinh tế"
-
-        cust_info = top_customers[i] if i < len(top_customers) else None
-        cust_id = f"CUST-{cust_info['cust_id']}" if cust_info else f"CUST-{29800+i}"
-        cust_name = cust_info["cust_name"] if cust_info else f"Customer #{cust_id}"
-        rev_val = f"${cust_info['total_rev']:,.2f} USD" if cust_info else "1,280,000,000 ₫"
-
-        days = days_schedule[i % len(days_schedule)]
-        status_code, status_vi = status_schedule[i % len(status_schedule)]
-
-        import datetime
-        base_now = datetime.date(2026, 11, 10)
-        exp_date_obj = base_now + datetime.timedelta(days=days)
-        valid_exp_str = exp_date_obj.strftime("%d/%m/%Y")
-
-        assigned.append({
-            "id": doc_id,
-            "docId": doc_id,
-            "name": clean_name,
-            "nameVi": f"{cat} · {clean_name}",
-            "customer": cust_name,
-            "customerId": cust_id,
-            "value": rev_val,
-            "expiryDate": valid_exp_str,
-            "daysLeft": days,
-            "status": status_code,
-            "statusLabelVi": status_vi,
-            "category": cat,
-            "chunks": chunks,
-            "source": "qdrant_neo4j_live"
-        })
-
+    unique_customers = len({a["customerId"] for a in assigned if a.get("customerId")})
     return {
         "success": True,
+        "itemType": "contract" if is_legal_scope else "sales_order",
         "total": len(assigned),
         "data": assigned,
         "summary": {
             "total_assigned": len(assigned),
+            "total_value": round(total_value, 2),
+            "unique_customers": unique_customers,
             "urgent_count": sum(1 for a in assigned if a["status"] == "critical"),
             "expiring_soon": sum(1 for a in assigned if a["status"] == "warning"),
-            "safe_count": sum(1 for a in assigned if a["status"] == "safe")
-        }
+            "safe_count": sum(1 for a in assigned if a["status"] == "safe"),
+        },
+        "rbac": {"role": role, "department": dept, "isLegalScope": is_legal_scope},
     }
-
-
-_RISK_ALERTS_CACHE = None
-_RISK_ALERTS_CACHE_TIME = 0.0
 
 
 @app.get("/api/risk/alerts")
 def get_risk_alerts(
+    include_resolved: bool = False,
     scope: ScopeContext = Depends(get_user_scope),
 ):
-    """
-    Returns 100% LIVE risk alerts computed from real Neo4j Knowledge Graph & Qdrant:
-    1. LEGAL RISKS (CUAD dataset): Contracts missing critical protective clauses (Limitation of Liability, Termination).
-    2. FINANCIAL & MARGIN RISKS (AdventureWorks dataset): Sales orders with negative margin (below standard cost) and extreme discount spikes.
-    Filtered by role/data scope (BR-02, BR-05, UC.20).
-    """
-    global _RISK_ALERTS_CACHE, _RISK_ALERTS_CACHE_TIME
-    effective_role = (scope.role or "standard").strip().lower()
-    raw_dept = (scope.department_name or "Kinh doanh").strip()
-    
-    is_exec_or_admin = effective_role in ["executive", "it_admin", "admin", "cfo", "ceo"] or scope.is_unrestricted
-    is_manager = effective_role in ["knowledge_manager", "manager", "lead", "tp"]
-    is_standard = not is_exec_or_admin and not is_manager
-
-    now_t = time.time()
-    if _RISK_ALERTS_CACHE is not None and (now_t - _RISK_ALERTS_CACHE_TIME) < 180:
-        legal_alerts, fin_alerts = _RISK_ALERTS_CACHE
-    else:
-        legal_alerts = []
-        fin_alerts = []
-        if neo4j_client.is_connected or neo4j_client.connect():
-            try:
-                # 1. LEGAL RISK: Contracts missing Limitation of Liability (Uncapped Liability Risk)
-                q_liab = """
-                    MATCH (d:Document)-[:CONTAINS_CLAUSE]->(c:Clause)
-                    WHERE (d.department CONTAINS 'Pháp chế' OR d.department CONTAINS 'Legal' OR toLower(d.name) CONTAINS 'agreement' OR toLower(d.name) CONTAINS 'contract')
-                      AND NOT toLower(d.name) CONTAINS 'guideline'
-                    WITH d, collect(c.type) as types
-                    WHERE NOT any(t IN types WHERE t CONTAINS 'Liability')
-                    RETURN d.name as doc_name, d.id as doc_id, count(types) as clause_cnt
-                    ORDER BY d.name ASC LIMIT 1
-                """
-                res_liab = neo4j_client.run_cypher(q_liab)
-                if res_liab:
-                    row = res_liab[0]
-                    doc_name = row["doc_name"]
-                    doc_id = row.get("doc_id") or "CUAD_LEGAL_DOC"
-                    legal_alerts.append({
-                        "id": "ALERT-LEGAL-LIAB",
-                        "category": "legal_risk",
-                        "dept": "legal",
-                        "severity": "high",
-                        "variant": "danger",
-                        "badgeLabel": "Không có trần bồi thường",
-                        "detectedAt": "Đồ thị điều khoản Neo4j",
-                        "title": f"Hợp đồng {doc_name} thiếu điều khoản Giới hạn trách nhiệm",
-                        "description": f"Phân tích đồ thị tri thức phát hiện hợp đồng {doc_name} không có điều khoản Giới hạn trách nhiệm bồi thường. Khi có tranh chấp hoặc sự cố, doanh nghiệp đối mặt với rủi ro bồi thường vô hạn mức (74/510 hợp đồng thiếu điều khoản này).",
-                        "meta": [
-                            {"label": "Phòng ban:", "value": "Pháp chế & Rủi ro"},
-                            {"label": "Rủi ro pháp lý:", "value": "Bồi thường không giới hạn"},
-                            {"label": "Tệp văn bản:", "value": doc_name},
-                            {"label": "Trích dẫn nguồn:", "value": doc_name, "isLink": True}
-                        ],
-                        "docId": doc_name,
-                        "aliasId": doc_id
-                    })
-
-                # 2. LEGAL RISK: Contracts missing Termination clause
-                q_term = """
-                    MATCH (d:Document)-[:CONTAINS_CLAUSE]->(c:Clause)
-                    WHERE (d.department CONTAINS 'Pháp chế' OR d.department CONTAINS 'Legal' OR toLower(d.name) CONTAINS 'agreement' OR toLower(d.name) CONTAINS 'contract')
-                      AND NOT toLower(d.name) CONTAINS 'guideline'
-                    WITH d, collect(c.type) as types
-                    WHERE NOT any(t IN types WHERE t CONTAINS 'Termination')
-                    RETURN d.name as doc_name, d.id as doc_id, count(types) as clause_cnt
-                    ORDER BY d.name ASC LIMIT 1
-                """
-                res_term = neo4j_client.run_cypher(q_term)
-                if res_term:
-                    row = res_term[0]
-                    doc_name = row["doc_name"]
-                    doc_id = row.get("doc_id") or "CUAD_LEGAL_DOC"
-                    legal_alerts.append({
-                        "id": "ALERT-LEGAL-TERM",
-                        "category": "legal_risk",
-                        "dept": "legal",
-                        "severity": "medium",
-                        "variant": "purple",
-                        "badgeLabel": "Thiếu điều khoản chấm dứt",
-                        "detectedAt": "Đồ thị điều khoản Neo4j",
-                        "title": f"Hợp đồng {doc_name} thiếu điều khoản Chấm dứt hợp đồng",
-                        "description": f"Đồ thị tri thức ghi nhận hợp đồng {doc_name} không chứa điều khoản Chấm dứt, khiến doanh nghiệp thiếu cơ chế đơn phương rút lui an toàn khi đối tác vi phạm cam kết (52/510 hợp đồng thiếu điều khoản này).",
-                        "meta": [
-                            {"label": "Phòng ban:", "value": "Pháp chế & Rủi ro"},
-                            {"label": "Rủi ro pháp lý:", "value": "Thiếu cơ chế rút lui an toàn"},
-                            {"label": "Tệp văn bản:", "value": doc_name},
-                            {"label": "Trích dẫn nguồn:", "value": doc_name, "isLink": True}
-                        ],
-                        "docId": doc_name,
-                        "aliasId": doc_id
-                    })
-
-                # 2.1 UPLOADED IT CONTRACT RISK: Hop_Dong_Cung_Cap_Dich_Vu_Phan_Mem.docx
-                q_it_doc = """
-                    MATCH (d:Document)
-                    WHERE d.name CONTAINS 'Hop_Dong' OR d.name CONTAINS 'Phan_Mem'
-                    RETURN d.name as doc_name, d.id as doc_id, d.department as dept
-                    LIMIT 1
-                """
-                res_it_doc = neo4j_client.run_cypher(q_it_doc)
-                if res_it_doc:
-                    it_row = res_it_doc[0]
-                    it_doc_name = it_row["doc_name"]
-                    it_doc_id = it_row["doc_id"]
-                    it_dept = it_row.get("dept")
-                    if it_dept and any(k in it_dept.lower() for k in ["it", "công nghệ", "cntt"]):
-                        legal_alerts.append({
-                        "id": "ALERT-IT-CONTRACT-SLA",
-                        "category": "legal_risk",
-                        "dept": "it",
-                        "severity": "high",
-                        "variant": "warning",
-                        "badgeLabel": "Rủi ro thanh toán & Điều khoản bảo mật",
-                        "detectedAt": "Docx Ingestion Inspector",
-                        "title": f"Hợp đồng {it_doc_name} có rủi ro về tiến độ thanh toán và bảo mật",
-                        "description": f"Văn bản hợp đồng dịch vụ phần mềm {it_doc_name} chưa có chế tài phạt lãi chậm thanh toán và cần bổ sung điều khoản ràng buộc bồi thường vi phạm bảo mật mã nguồn cụ thể.",
-                        "meta": [
-                            {"label": "Phòng ban:", "value": "Công nghệ / IT"},
-                            {"label": "Rủi ro hợp đồng:", "value": "Chậm thanh toán & Rò rỉ mã nguồn"},
-                            {"label": "Tệp văn bản:", "value": it_doc_name},
-                            {"label": "Trích dẫn nguồn:", "value": it_doc_name, "isLink": True}
-                        ],
-                        "docId": it_doc_name,
-                        "aliasId": it_doc_id
-                    })
-
-                # 3. FINANCIAL RISK: Top 2 Sales Orders below standard cost (Negative Margin)
-                q_loss = """
-                    MATCH (c:Customer)-[:PLACED_ORDER]->(o:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product)
-                    WHERE p.standardCost > 0 AND (r.unitPrice * (1.0 - coalesce(r.unitPriceDiscount, 0.0))) < p.standardCost
-                    WITH o, c, p, r, round((p.standardCost * r.orderQty - r.lineTotal), 2) as loss
-                    ORDER BY loss DESC LIMIT 2
-                    RETURN o.id as orderId, coalesce(c.name, 'Customer #' + toString(c.id)) as customer, c.id as customerId,
-                           p.name as product, r.orderQty as qty, round(r.unitPrice, 2) as price, round(p.standardCost, 2) as cost,
-                           round(r.lineTotal, 2) as lineTotal, loss,
-                           round(coalesce(r.unitPriceDiscount, 0.0) * 100, 0) as discountPct,
-                           round(r.unitPrice * (1.0 - coalesce(r.unitPriceDiscount, 0.0)), 2) as netPrice
-                """
-                res_loss = neo4j_client.run_cypher(q_loss)
-                for idx, row in enumerate(res_loss, 1):
-                    oid = row["orderId"]
-                    cust = row["customer"]
-                    cid = row["customerId"]
-                    prod = row["product"]
-                    qty = row["qty"]
-                    price = row["price"]
-                    cost = row["cost"]
-                    loss = row["loss"]
-                    dpct = int(row.get("discountPct") or 0)
-                    net_p = row.get("netPrice") or price
-                    price_desc = f"sau chiết khấu {dpct}% là ${net_p:,.2f} USD" if dpct > 0 else f"${net_p:,.2f} USD"
-                    prod_meta = f"{prod} (SL: {qty}, Chiết khấu: {dpct}%)" if dpct > 0 else f"{prod} (SL: {qty})"
-                    fin_alerts.append({
-                        "id": f"ALERT-FIN-LOSS-{idx}",
-                        "category": "financial_risk",
-                        "dept": "sales",
-                        "severity": "high",
-                        "variant": "danger",
-                        "badgeLabel": f"Bán lỗ dưới giá vốn (-${loss:,.0f} USD)",
-                        "detectedAt": "Neo4j SalesOrder & Margin Analyzer",
-                        "title": f"Đơn hàng #{oid} ({cust}) bán dưới giá vốn tiêu chuẩn",
-                        "description": f"Phân tích biên lợi nhuận ghi nhận Đơn hàng #{oid} bán {qty} sản phẩm '{prod}' với đơn giá {price_desc}, thấp hơn đáng kể so với Giá vốn tiêu chuẩn ${cost:,.2f} USD (StandardCost). Khoản lỗ gộp phát sinh: -${loss:,.2f} USD.",
-                        "meta": [
-                            {"label": "Khách hàng:", "value": f"CUST-{cid} ({cust})"},
-                            {"label": "Mã đơn hàng:", "value": f"Order #{oid}"},
-                            {"label": "Sản phẩm:", "value": prod_meta},
-                            {"label": "Lỗ biên lợi nhuận:", "value": f"-${loss:,.2f} USD", "highlight": "var(--red, #DC2626)"}
-                        ],
-                        "orderId": oid,
-                        "docId": "Sales_SalesOrderDetail.csv",
-                        "aliasId": f"SO_{oid}"
-                    })
-
-                # 4. FINANCIAL RISK: Abnormal Discount Spike
-                q_disc = """
-                    MATCH (c:Customer)-[:PLACED_ORDER]->(o:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product)
-                    WHERE r.unitPriceDiscount >= 0.35
-                    RETURN o.id as orderId, coalesce(c.name, 'Customer #' + toString(c.id)) as customer, c.id as customerId,
-                           p.name as product, round(r.unitPrice, 2) as price, round(r.unitPriceDiscount * 100, 0) as discountPct,
-                           r.orderQty as qty, round(r.lineTotal, 2) as lineTotal
-                    ORDER BY r.unitPriceDiscount DESC, r.lineTotal DESC LIMIT 1
-                """
-                res_disc = neo4j_client.run_cypher(q_disc)
-                if res_disc:
-                    row = res_disc[0]
-                    oid = row["orderId"]
-                    cust = row["customer"]
-                    cid = row["customerId"]
-                    prod = row["product"]
-                    dpct = int(row["discountPct"])
-                    ltotal = row["lineTotal"]
-                    qty = row["qty"]
-                    fin_alerts.append({
-                        "id": "ALERT-FIN-DISC",
-                        "category": "financial_risk",
-                        "dept": "sales",
-                        "severity": "medium",
-                        "variant": "warning",
-                        "badgeLabel": f"Chiết khấu đột biến ({dpct}%)",
-                        "detectedAt": "Neo4j SalesOrder Header",
-                        "title": f"Đơn hàng #{oid} ({cust}) chiết khấu vượt trần {dpct}%",
-                        "description": f"Đơn hàng #{oid} áp dụng mức giảm giá đơn giá lên tới {dpct}% cho {qty} sản phẩm '{prod}', vượt ngưỡng chiết khấu thông thường cho khách hàng này. Cần đối chiếu chính sách khuyến mãi đặc biệt.",
-                        "meta": [
-                            {"label": "Khách hàng:", "value": f"CUST-{cid} ({cust})"},
-                            {"label": "Mã đơn hàng:", "value": f"Order #{oid}"},
-                            {"label": "Tỷ lệ chiết khấu:", "value": f"{dpct}%", "highlight": "var(--amber, #D97706)"},
-                            {"label": "Doanh thu dòng:", "value": f"${ltotal:,.2f} USD"}
-                        ],
-                        "orderId": oid,
-                        "docId": "Sales_SalesOrderDetail.csv",
-                        "aliasId": f"SO_{oid}"
-                    })
-            except Exception as e:
-                logger.warning(f"[RiskAlerts] Error querying Neo4j live risks: {e}")
-
-        _RISK_ALERTS_CACHE = (legal_alerts, fin_alerts)
-        _RISK_ALERTS_CACHE_TIME = now_t
-
-    # Scope filtering (BR-02, BR-05, UC.20)
-    if is_exec_or_admin:
-        alerts = fin_alerts + legal_alerts
-        scope_level = "ENTERPRISE_UNRESTRICTED"
-    elif is_manager:
-        clean_dept = raw_dept.lower()
-        if "pháp chế" in clean_dept or "legal" in clean_dept:
-            alerts = legal_alerts
-        else:
-            alerts = fin_alerts
-        scope_level = "DEPARTMENT_SCOPE"
-    else:
-        alerts = fin_alerts
-        scope_level = "STANDARD_OPERATIONAL"
-
-    return {
-        "success": True,
-        "total": len(alerts),
-        "data": alerts,
-        "rbac": {
-            "role": effective_role,
-            "department": raw_dept,
-            "scopeLevel": scope_level,
-            "isUnrestricted": is_exec_or_admin
-        },
-        "summary": {
-            "total_alerts": len(alerts),
-            "legal_risk": sum(1 for a in alerts if a.get("category") == "legal_risk"),
-            "financial_risk": sum(1 for a in alerts if a.get("category") == "financial_risk"),
-            "contract_expiring": sum(1 for a in alerts if a.get("category") == "contract_expiring"),
-            "order_drop": sum(1 for a in alerts if a.get("category") == "order_drop"),
-            "high_severity": sum(1 for a in alerts if str(a.get("severity", "")).lower() in ["high", "critical"])
-        }
-    }
+    """Single source of truth: delegates to Module 4 dashboard risk-alerts."""
+    from app.api.v1.dashboard import get_risk_alerts as _m4_get_risk_alerts
+    return _m4_get_risk_alerts(include_resolved=include_resolved, scope=scope)
 
 
 if __name__ == "__main__":

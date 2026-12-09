@@ -278,16 +278,16 @@ class OllamaClient:
 
         chunks_context = "\n\n".join(chunks_text_list)
 
-        # 2. Trích xuất text từ graph entities (tinh lọc tối đa 4)
+        # 2. Trích xuất text từ graph entities (tinh lọc tối đa 5)
         used_entities = []
         entities_text_list = []
-        for e in graph_entities[:4]:
+        for e in graph_entities[:5]:
             name = e.get("name") or e.get("title") or e.get("_id")
             labels = "/".join(e.get("_labels") or ["Entity"])
             snippet = e.get("snippet")
             info = f"{name} ({labels})"
             if snippet:
-                max_s_len = 1500 if ("SalesOrder" in labels or "Product" in labels or "order" in q_lower or "đơn" in q_lower) else 350
+                max_s_len = 1500 if ("SalesOrder" in labels or "Product" in labels or "ComplianceReport" in labels or "DocumentSummary" in labels or "order" in q_lower or "đơn" in q_lower) else 350
                 info += f": {snippet[:max_s_len]}"
             if name:
                 entities_text_list.append(info)
@@ -300,6 +300,28 @@ class OllamaClient:
             "tại sao", "vì sao", "nguyên nhân", "làm thế nào", "khuyến nghị", "chiến lược", "hướng xử lý"
         ])
         is_order_analysis_query = bool(re.search(r"(?:order|đơn\s*hàng|salesorder)[\s#:]*\d+", q_lower)) or any(k in q_lower for k in ["bán dưới giá vốn", "chiết khấu", "lỗ gộp", "giá vốn", "thâm hụt"])
+        # Cross-domain deterministic fast-path: ERP grounded_answer + Contract ComplianceReport
+        comp_ent = next(
+            (e for e in graph_entities if e.get("_id") == "compliance-stats" or "ComplianceReport" in (e.get("_labels") or [])),
+            None,
+        )
+        grounded_ent = next((e for e in graph_entities if e.get("grounded_answer") and e is not comp_ent), None)
+        if grounded_ent and comp_ent and not evidence_chunks and not is_order_analysis_query:
+            combined_answer = (
+                f"{grounded_ent['grounded_answer']}\n\n"
+                f"**Đánh giá Rủi ro & Tuân thủ Hợp đồng (Neo4j):**\n"
+                f"{comp_ent.get('snippet', '')}"
+            )
+            return {
+                "success": True,
+                "answer": combined_answer,
+                "model": f"{self.model} (NL2Cypher + Compliance Verified)",
+                "latency": 0.05,
+                "fallback": False,
+                "used_chunks": used_chunks,
+                "used_entities": used_entities or graph_entities[:5],
+            }
+
         if graph_entities and not evidence_chunks and not is_reasoning_or_solution_query and not is_order_analysis_query:
             top_ent = graph_entities[0]
             if top_ent.get("grounded_answer"):

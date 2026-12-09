@@ -165,16 +165,33 @@ def generate_cypher_from_query(query: str, scope: Optional[Any] = None) -> str:
     # 0.035 Expiring contracts queries (e.g. hợp đồng sắp hết hạn, danh sách hợp đồng hết hạn, khi nào hết hạn)
     if any(k in q_lower for k in [
         "hết hạn", "sắp hết hạn", "ngày hết hạn", "thời hạn", "hết hiệu lực", "hạn hợp đồng",
-        "expiration", "expiry", "expire"
+        "quá hạn", "đáo hạn", "expiration", "expiry", "expire"
     ]) and any(w in q_lower for w in ["hợp đồng", "tài liệu", "văn bản", "contract"]):
+        scope_where, _ = _cypher_scope_filter(scope)
         return f"""
         MATCH (d:Document)
         WHERE {CYPHER_SERVING_ELIGIBILITY_FILTER}
-          AND (toLower(d.name) CONTAINS 'expires' OR toLower(d.name) CONTAINS 'expiration' OR toLower(d.name) CONTAINS 'agreement' OR toLower(d.name) CONTAINS 'contract' OR d.name ENDS WITH '.pdf' OR d.name ENDS WITH '.PDF')
+          AND (
+            (d.expirationDate IS NOT NULL AND trim(toString(d.expirationDate)) <> '')
+            OR toLower(coalesce(d.name, '')) CONTAINS 'expir'
+            OR toLower(coalesce(d.name, '')) CONTAINS 'het_han'
+          )
         OPTIONAL MATCH (d)-[:BELONGS_TO_DEPT]->(dept:Department)
+        OPTIONAL MATCH (comp:Company)-[:PARTY_TO]->(d)
         WITH d, coalesce(dept.name, d.department, 'Pháp chế (Legal)') AS dept_name,
-             coalesce(d.ingestedAt, d.lastModified, '') AS upload_time
-        ORDER BY CASE WHEN toLower(d.name) CONTAINS 'expires' OR toLower(d.name) CONTAINS 'expiration' THEN 0 ELSE 1 END, d.name ASC
+             coalesce(d.ingestedAt, d.lastModified, '') AS upload_time,
+             collect(DISTINCT comp.name) AS partners,
+             CASE
+               WHEN coalesce(dept.name, d.department, d.dept, '') =~ '(?i).*(pháp chế|legal|hợp đồng).*' THEN 'Pháp chế (Legal)'
+               WHEN coalesce(dept.name, d.department, d.dept, '') =~ '(?i).*(kinh doanh|sales).*' THEN 'Kinh doanh (Sales)'
+               WHEN coalesce(dept.name, d.department, d.dept, '') =~ '(?i).*(r&d|nghiên cứu|rnd).*' THEN 'Nghiên cứu & Phát triển (R&D)'
+               WHEN coalesce(dept.name, d.department, d.dept, '') =~ '(?i).*(kế toán|thu mua|accounting|procurement).*' THEN 'Kế toán & Thu mua'
+               WHEN coalesce(dept.name, d.department, d.dept, '') =~ '(?i).*(công nghệ|it|cntt).*' THEN 'Công nghệ thông tin (IT)'
+               ELSE 'Phòng ban khác'
+             END AS canon_dept
+        {scope_where}
+        WITH d, dept_name, upload_time, partners
+        ORDER BY d.name ASC
         RETURN d.name AS name,
                d.id AS id,
                d.id AS document_id,
@@ -182,12 +199,14 @@ def generate_cypher_from_query(query: str, scope: Optional[Any] = None) -> str:
                dept_name AS department,
                d.deptKey AS deptKey,
                coalesce(d.classification, 'INTERNAL') AS classification,
+               d.expirationDate AS expirationDate,
+               partners AS partners,
                upload_time AS ingestedAt,
                coalesce(d.chunksCount, 0) AS chunksCount,
-               'Hợp đồng đối tác / cung ứng dịch vụ: ' + d.name + ' (Mã hồ sơ: ' + d.id + ', Phòng ban: ' + dept_name + ').' AS snippet,
+               'Hợp đồng theo dõi thời hạn: ' + d.name + ' (Mã hồ sơ: ' + d.id + ', Phòng ban: ' + dept_name + ').' AS snippet,
                elementId(d) AS _id,
                ['Document', 'ExpiringContract', dept_name] AS _labels
-        LIMIT 25
+        LIMIT 50
         """
 
     # 0.036 CUAD Legal Contracts count query (e.g. "bao nhiêu hợp đồng pháp lý CUAD", "tổng số hợp đồng CUAD", "hợp đồng pháp lý")
@@ -525,7 +544,7 @@ def execute_text_to_cypher(
             )
             item["snippet"] = r.get("snippet") or str(n_props or {k: v for k, v in r.items() if not k.startswith("_")})[:250]
             # Preserve aggregate & provenance metadata for Layer-2 & RBAC validation
-            for k in ["source_doc_ids", "duplicate_detected", "total_verified_docs", "source_document_id", "document_id", "source_file", "department", "domain", "classification", "classification_level", "id", "CustomerID", "totalQty", "distinctProducts", "order_count", "totalSpent", "totalProductSpent", "ingestedAt", "chunksCount", "upload_time", "lastModified"]:
+            for k in ["source_doc_ids", "duplicate_detected", "total_verified_docs", "source_document_id", "document_id", "source_file", "department", "deptKey", "domain", "classification", "classification_level", "id", "CustomerID", "totalQty", "distinctProducts", "order_count", "totalSpent", "totalProductSpent", "ingestedAt", "chunksCount", "upload_time", "lastModified", "expirationDate", "partners"]:
                 if k in r:
                     item[k] = r[k]
                 elif k in n_props:

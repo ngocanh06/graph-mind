@@ -2320,7 +2320,8 @@ export default function DocumentsView({ onNavigate, t, lang, role, currentUser, 
                       <button
                         onClick={() => {
                           setIsDrawerOpen(false);
-                          if (onNavigate) onNavigate("knowledge");
+                          const targetDoc = activeDoc?.name || activeDoc?.raw_id || activeDoc?.id || selectedDocId || null;
+                          if (onNavigate) onNavigate("knowledge", targetDoc);
                         }}
                         className="flex-1 py-2 px-3 rounded-xl bg-surface-container-low text-on-surface hover:bg-surface-container border border-outline-variant/30 text-xs font-semibold transition-all flex items-center justify-center gap-1.5"
                       >

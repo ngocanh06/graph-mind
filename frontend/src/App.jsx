@@ -73,13 +73,13 @@ const VALID_VIEWS = [
 ];
 
 function normalizeAppRole(r) {
-  if (!r) return "executive";
+  if (!r) return "standard";
   const s = String(r).toLowerCase().trim();
   if (s === "admin" || s === "secops" || s === "itadmin" || s === "it_admin") return "it_admin";
   if (s === "manager" || s === "lead" || s === "knowledge_manager" || s === "department_manager") return "knowledge_manager";
   if (s === "ceo" || s === "cfo" || s === "lanhdao" || s === "executive") return "executive";
   if (s === "sales" || s === "ops" || s === "user" || s === "standard" || s === "standard_user") return "standard";
-  return s;
+  return "standard";
 }
 
 function isViewAllowedForRole(targetView, userRole) {
@@ -141,32 +141,25 @@ export default function App() {
       const saved = localStorage.getItem("aegis_user");
       if (saved) {
         const u = JSON.parse(saved);
-        const raw = u.role || u.id || "executive";
-        if (raw === "admin" || raw === "secops") return "it_admin";
-        if (raw === "manager" || raw === "lead") return "knowledge_manager";
-        if (raw === "ceo" || raw === "cfo") return "executive";
-        return raw;
+        const raw = u.role || u.id || "standard";
+        return normalizeAppRole(raw);
       }
     } catch (e) { }
-    return "executive";
+    return "standard";
   });
   const [currentUser, setCurrentUser] = useState(() => {
     try {
       const saved = localStorage.getItem("aegis_user");
       if (saved) {
         const u = JSON.parse(saved);
-        const canonId = (u?.id === "admin" || u?.role === "it_admin" || u?.id === "secops") ? "it_admin"
-          : (u?.id === "manager" || u?.id === "lead") ? "knowledge_manager"
-            : (u?.id === "ceo" || u?.id === "cfo") ? "executive"
-              : (u?.id === "sales" || u?.id === "ops") ? "standard"
-                : (u?.id || "executive");
+        const canonId = normalizeAppRole(u?.role || u?.id);
         if (ENTERPRISE_ROLES[canonId]) {
           return { ...ENTERPRISE_ROLES[canonId], ...u, id: canonId };
         }
         return u;
       }
     } catch (e) { }
-    return ENTERPRISE_ROLES.executive;
+    return ENTERPRISE_ROLES.standard;
   });
   const [view, setView] = useState(initialRoute.view);
   const [pageMode, setPageMode] = useState(initialRoute.mode); // "app" | "landing" | "login"
@@ -175,6 +168,7 @@ export default function App() {
   const [selectedEntity, setSelectedEntity] = useState(null);
   const [selectedDocId, setSelectedDocId] = useState(null);
   const [initialCopilotQuery, setInitialCopilotQuery] = useState("");
+  const [searchIntent, setSearchIntent] = useState(null);
 
   const {
     events: notifEvents,
@@ -191,6 +185,11 @@ export default function App() {
   const handleNavigate = (targetView, payload = null) => {
     const normView = (targetView === "graph" || targetView === "knowledge") ? "knowledge" : targetView;
     if (!isViewAllowedForRole(normView, activeRole)) {
+      if (normView === "knowledge" && isViewAllowedForRole("search", activeRole)) {
+        setSearchIntent({ tab: "neo4j", query: typeof payload === "string" ? payload : "", ts: Date.now() });
+        setView("search");
+        return;
+      }
       setView("home");
       return;
     }
@@ -527,6 +526,7 @@ export default function App() {
               <SearchView
                 onNavigate={handleNavigate}
                 onSelectEntity={setSelectedEntity}
+                searchIntent={searchIntent}
                 t={t}
                 lang={lang}
                 role={role}

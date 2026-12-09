@@ -676,6 +676,94 @@ def chunk_text(text: str, max_chars: int = 500) -> List[str]:
     return chunks or [text[:max_chars]] if text else ["Empty document"]
 
 
+def _normalize_date_candidate(raw: str, prefer_dmy: bool = False) -> Optional[str]:
+    """Parse common EN/VI date strings into ISO YYYY-MM-DD within [1990, 2100]."""
+    if not raw:
+        return None
+    s = " ".join(raw.strip().replace(",", ", ").split()).rstrip(".,;)")
+    # Vietnamese textual date: "ngày 12 tháng 12 năm 2026" or "12 tháng 12 năm 2026"
+    m_vi = re.match(r"^(?:ngày\s+)?(\d{1,2})\s+tháng\s+(\d{1,2})\s+năm\s+(\d{4})$", s, re.IGNORECASE)
+    if m_vi:
+        try:
+            dt = datetime(int(m_vi.group(3)), int(m_vi.group(2)), int(m_vi.group(1)))
+            return dt.strftime("%Y-%m-%d") if 1990 <= dt.year <= 2100 else None
+        except ValueError:
+            return None
+
+    # Disambiguate numeric D/M/Y vs M/D/Y
+    m_num = re.match(r"^(\d{1,2})[-/\.](\d{1,2})[-/\.](\d{4})$", s)
+    if m_num:
+        a, b, y = int(m_num.group(1)), int(m_num.group(2)), int(m_num.group(3))
+        if not (1990 <= y <= 2100):
+            return None
+        order = [(a, b), (b, a)] if (prefer_dmy or a > 12) else [(b, a), (a, b)]
+        for day, month in order:
+            try:
+                return datetime(y, month, day).strftime("%Y-%m-%d")
+            except ValueError:
+                continue
+        return None
+
+    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%B %d, %Y", "%b %d, %Y", "%B %d %Y", "%b %d %Y", "%d %B %Y", "%d %b %Y"):
+        try:
+            dt = datetime.strptime(s, fmt)
+            if 1990 <= dt.year <= 2100:
+                return dt.strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    return None
+
+
+def extract_expiration_date(text: str, filename: str = "") -> Optional[str]:
+    """
+    Extract contract expiration date (ISO YYYY-MM-DD) from document text,
+    falling back to explicit Expires_YYYY-MM-DD / het_han patterns in filename.
+    """
+    date_token_en = r"(\d{4}[-/]\d{2}[-/]\d{2}|[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}|\d{1,2}[-/\.]\d{1,2}[-/\.]\d{4})"
+    date_token_vi = r"((?:ngày\s+)?\d{1,2}\s+tháng\s+\d{1,2}\s+năm\s+\d{4}|\d{4}[-/]\d{2}[-/]\d{2}|\d{1,2}[-/\.]\d{1,2}[-/\.]\d{4})"
+
+    if text:
+        # 1. Explicit English contract expiry clauses
+        en_pat = (
+            r"(?:expiration\s+date|expiry\s+date|termination\s+date|contract\s+end\s+date|"
+            r"shall\s+expire\s+on|expires\s+on|valid\s+until|effective\s+until|"
+            r"remain\s+in\s+(?:full\s+)?force\s+and\s+effect\s+until|term\s+ends\s+on)"
+            r"[\s:\-\"'–—]{0,20}" + date_token_en
+        )
+        m_en = re.search(en_pat, text, re.IGNORECASE)
+        if m_en:
+            parsed = _normalize_date_candidate(m_en.group(1), prefer_dmy=False)
+            if parsed:
+                return parsed
+
+        # 2. Explicit Vietnamese contract expiry clauses
+        vi_pat = (
+            r"(?:ngày\s+hết\s+hạn|ngày\s+đáo\s+hạn|thời\s+hạn\s+(?:hợp\s+đồng\s+)?đến(?:\s+hết)?\s+ngày|"
+            r"có\s+hiệu\s+lực\s+đến(?:\s+hết)?\s+ngày|hết\s+hiệu\s+lực(?:\s+vào)?(?:\s+ngày)?|"
+            r"kết\s+thúc(?:\s+vào)?\s+ngày|đáo\s+hạn(?:\s+vào)?(?:\s+ngày)?)"
+            r"[\s:\-\"'–—]{0,20}" + date_token_vi
+        )
+        m_vi = re.search(vi_pat, text, re.IGNORECASE)
+        if m_vi:
+            parsed = _normalize_date_candidate(m_vi.group(1), prefer_dmy=True)
+            if parsed:
+                return parsed
+
+    # 3. Fallback: explicit date encoded in filename
+    if filename:
+        m_fn = re.search(
+            r"(?:expir\w*|het_?han)[_\-\s]*(\d{4}[-/]\d{2}[-/]\d{2}|\d{2}[-/]\d{2}[-/]\d{4})",
+            filename,
+            re.IGNORECASE,
+        )
+        if m_fn:
+            parsed = _normalize_date_candidate(m_fn.group(1), prefer_dmy=True)
+            if parsed:
+                return parsed
+
+    return None
+
+
 def extract_graph_entities(text: str, filename: str) -> Dict[str, Any]:
     """Extract business & legal entities from text for Neo4j Graph ingestion."""
     companies = []
@@ -702,11 +790,13 @@ def extract_graph_entities(text: str, filename: str) -> Dict[str, Any]:
 
     values = re.findall(r"(\d{1,3}(?:[\.,]\d{3})*(?:\s*(?:VND|VNĐ|triệu|tỷ|USD|\$|₫)))", text, re.IGNORECASE)
     primary_value = values[0] if values else None
+    expiration_date = extract_expiration_date(text, filename)
 
     return {
         "companies": companies[:3],
         "clauses": clauses[:4],
-        "value": primary_value
+        "value": primary_value,
+        "expiration_date": expiration_date,
     }
 
 
@@ -1047,6 +1137,7 @@ def process_document_ingestion(
                     MATCH (d:Document)
                     WHERE elementId(d) = $elem_id AND d.fencing_generation = $gen AND d.active_op_id = $op_id
                     SET d.contractValue = $contract_val,
+                        d.expirationDate = $expiration_date,
                         d.chunksCount = $chunks_count,
                         d.op_stage = 'GRAPH_INDEXED',
                         d.last_journal_at = $timestamp
@@ -1064,6 +1155,7 @@ def process_document_ingestion(
                     "op_id": operation_id,
                     "dept": dept_name,
                     "contract_val": entities.get("value") or "Chưa xác định",
+                    "expiration_date": entities.get("expiration_date"),
                     "chunks_count": len(chunks),
                     "timestamp": timestamp_str
                 }
@@ -1268,6 +1360,7 @@ def process_document_ingestion(
             "fileHash": final_hash,
             "storage_path": storage_path,
             "isNew": True,
+            "expirationDate": entities.get("expiration_date"),
             "extracted_entities": entities,
             "chunks_list": [{"id": f"{doc_id}_{i}", "chunk_id": i, "text": ch} for i, ch in enumerate(chunks[:10])],
             "lastModified": timestamp_str

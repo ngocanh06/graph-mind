@@ -119,6 +119,48 @@ def test_build_acl_filter_legal_manager():
     assert acl.matches_payload({"department": "Kinh doanh (Sales)", "classification": "INTERNAL"}) is False
 
 
+def test_build_acl_filter_standard_with_matrix_sensitive_per_dept():
+    """Matrix can_view_sensitive enables CONFIDENTIAL/RESTRICTED only for departments where it is turned ON."""
+    scope = _make_scope(
+        role="standard",
+        dept_name="Kinh doanh (Sales)",
+        canonical_dept="sales",
+        allowed_depts={"sales", "legal"},
+        allowed_res={"SALES", "LEGAL"},
+        is_unrestricted=False,
+    )
+    scope.sensitive_resources = {"LEGAL"}
+    acl = build_acl_filter(scope)
+
+    assert acl.can_view_sensitive is True
+    assert acl.qdrant_filter is not None and "must" in acl.qdrant_filter
+    assert "toUpper(n.classification) IN" in acl.cypher_where
+
+    # Legal CONFIDENTIAL/RESTRICTED -> Allowed (Nhạy cảm ON for LEGAL)
+    assert acl.matches_payload({"department": "Pháp chế (Legal)", "classification": "CONFIDENTIAL"}) is True
+    assert acl.matches_payload({"department": "legal", "classification": "RESTRICTED"}) is True
+    # Sales INTERNAL -> Allowed, but Sales CONFIDENTIAL -> Blocked (Nhạy cảm OFF for SALES)
+    assert acl.matches_payload({"department": "Kinh doanh (Sales)", "classification": "INTERNAL"}) is True
+    assert acl.matches_payload({"department": "Kinh doanh (Sales)", "classification": "CONFIDENTIAL"}) is False
+    # Unlisted department (IT) -> Still blocked
+    assert acl.matches_payload({"department": "IT", "classification": "CONFIDENTIAL"}) is False
+
+    # Turning Nhạy cảm OFF everywhere on the matrix blocks CONFIDENTIAL again
+    scope_off = _make_scope(
+        role="standard",
+        dept_name="Kinh doanh (Sales)",
+        canonical_dept="sales",
+        allowed_depts={"sales", "legal"},
+        allowed_res={"SALES", "LEGAL"},
+        is_unrestricted=False,
+    )
+    scope_off.sensitive_resources = set()
+    acl_off = build_acl_filter(scope_off)
+    assert acl_off.can_view_sensitive is False
+    assert acl_off.matches_payload({"department": "Pháp chế (Legal)", "classification": "CONFIDENTIAL"}) is False
+    assert acl_off.matches_payload({"department": "Pháp chế (Legal)", "classification": "INTERNAL"}) is True
+
+
 def test_keyword_only_acl_filter_parameters():
     """2B.3: vector_search, get_document_chunks, run_cypher, search_nodes must enforce keyword-only acl_filter."""
     # 1. qdrant_client.vector_search

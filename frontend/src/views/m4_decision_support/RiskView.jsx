@@ -5,7 +5,7 @@ import {
   FileText, ExternalLink, ShieldCheck, ArrowRight, Database
 } from "lucide-react";
 import { PageHeader, Card, Badge, Button, EmptyState } from "../../components/ui";
-import { fetchRiskAlerts } from "../../services/api";
+import { fetchRiskAlerts, resolveRiskAlert } from "../../services/api";
 
 function formatDocName(rawName) {
   if (!rawName) return "";
@@ -80,132 +80,6 @@ function cleanAlertDescription(desc, docId) {
   return clean;
 }
 
-const ALL_ALERTS_DATA = (isVi) => [
-  {
-    id: "ALERT-LEGAL-LIAB",
-    category: "legal_risk",
-    dept: "legal",
-    severity: "high",
-    variant: "danger",
-    Icon: ShieldAlert,
-    badgeLabel: isVi ? "Không có trần bồi thường" : "No Liability Cap",
-    detectedAt: isVi ? "Đồ thị điều khoản Neo4j" : "Neo4j Clause Graph",
-    title: isVi
-      ? "Hợp đồng Aduro Biotech — Collaboration Agreement (2014) thiếu điều khoản Giới hạn trách nhiệm"
-      : "Contract Aduro Biotech — Collaboration Agreement (2014) lacks Limitation of Liability",
-    description: isVi
-      ? "Phân tích đồ thị tri thức phát hiện hợp đồng thiếu điều khoản Giới hạn trách nhiệm bồi thường. Khi có tranh chấp hoặc sự cố, doanh nghiệp đối mặt với rủi ro bồi thường vô hạn mức (74/510 hợp đồng thiếu điều khoản này)."
-      : "Graph analysis reveals contract lacks a Limitation of Liability clause, exposing enterprise to uncapped damages in disputes (74/510 contracts affected).",
-    meta: [
-      { label: isVi ? "Phòng ban:" : "Department:", value: isVi ? "Pháp chế & Rủi ro" : "Legal & Risk" },
-      { label: isVi ? "Rủi ro pháp lý:" : "Legal Risk:", value: isVi ? "Bồi thường không giới hạn" : "Uncapped Liability" },
-      { label: isVi ? "Tệp văn bản:" : "Document File:", value: "ADUROBIOTECHINC_03_28_2014-EX-10.1-COLLABORATION AGREEMENT.pdf" },
-      { label: isVi ? "Trích dẫn nguồn:" : "Source citation:", value: "ADUROBIOTECHINC_03_28_2014-EX-10.1-COLLABORATION AGREEMENT.pdf", isLink: true },
-    ],
-    docId: "ADUROBIOTECHINC_03_28_2014-EX-10.1-COLLABORATION AGREEMENT.pdf",
-    aliasId: "CUAD_001",
-  },
-  {
-    id: "ALERT-LEGAL-TERM",
-    category: "legal_risk",
-    dept: "legal",
-    severity: "medium",
-    variant: "purple",
-    Icon: AlertTriangle,
-    badgeLabel: isVi ? "Thiếu điều khoản chấm dứt" : "No Termination Clause",
-    detectedAt: isVi ? "Đồ thị điều khoản Neo4j" : "Neo4j Clause Graph",
-    title: isVi
-      ? "Hợp đồng Atento SA — Services Agreement (2017) thiếu điều khoản Chấm dứt hợp đồng"
-      : "Contract Atento SA — Services Agreement (2017) lacks Termination clause",
-    description: isVi
-      ? "Đồ thị tri thức ghi nhận hợp đồng không chứa điều khoản Chấm dứt hợp đồng, khiến doanh nghiệp thiếu cơ chế đơn phương rút lui an toàn khi đối tác vi phạm cam kết (52/510 hợp đồng thiếu điều khoản này)."
-      : "Knowledge graph reports absence of a Termination clause, restricting enterprise exit options upon partner breach (52/510 contracts affected).",
-    meta: [
-      { label: isVi ? "Phòng ban:" : "Department:", value: isVi ? "Pháp chế & Rủi ro" : "Legal & Risk" },
-      { label: isVi ? "Rủi ro pháp lý:" : "Legal Risk:", value: isVi ? "Thiếu cơ chế rút lui an toàn" : "Safe Exit Missing" },
-      { label: isVi ? "Tệp văn bản:" : "Document File:", value: "ATENTOSA_04_24_2017-EX-10.1-SERVICES AGREEMENT.pdf" },
-      { label: isVi ? "Trích dẫn nguồn:" : "Source citation:", value: "ATENTOSA_04_24_2017-EX-10.1-SERVICES AGREEMENT.pdf", isLink: true },
-    ],
-    docId: "ATENTOSA_04_24_2017-EX-10.1-SERVICES AGREEMENT.pdf",
-    aliasId: "CUAD_002",
-  },
-  {
-    id: "ALERT-FIN-LOSS-1",
-    category: "financial_risk",
-    dept: "sales",
-    severity: "high",
-    variant: "danger",
-    Icon: TrendingDown,
-    badgeLabel: isVi ? "Bán lỗ dưới giá vốn (-$15,100 USD)" : "Sold Below Standard Cost (-$15,100)",
-    detectedAt: isVi ? "Phân tích giá vốn & biên lợi nhuận" : "SalesOrder & Margin Analyzer",
-    title: isVi
-      ? "Đơn hàng #51823 (Metro Metals Co.) bán dưới giá vốn tiêu chuẩn"
-      : "Order #51823 (Metro Metals Co.) sold below standard cost",
-    description: isVi
-      ? "Phân tích biên lợi nhuận ghi nhận Đơn hàng #51823 bán 21 sản phẩm 'Touring-1000 Yellow, 60' với đơn giá sau chiết khấu 20% là $762.90 USD, thấp hơn đáng kể so với Giá vốn tiêu chuẩn $1,481.94 USD. Khoản lỗ gộp phát sinh: -$15,099.75 USD."
-      : "Margin analysis shows Order #51823 sold 21x 'Touring-1000 Yellow, 60' at net unit price $762.90 USD (after 20% discount) vs standard cost $1,481.94 USD, generating gross loss of -$15,099.75 USD.",
-    meta: [
-      { label: isVi ? "Khách hàng:" : "Customer:", value: "CUST-29615 (Metro Metals Co.)" },
-      { label: isVi ? "Mã đơn hàng:" : "Order ID:", value: "Order #51823" },
-      { label: isVi ? "Sản phẩm:" : "Product:", value: "Touring-1000 Yellow, 60 (SL: 21, Chiết khấu: 20%)" },
-      { label: isVi ? "Lỗ biên lợi nhuận:" : "Margin Loss:", value: "-$15,099.75 USD", highlight: "var(--red, #DC2626)" },
-    ],
-    orderId: 51823,
-    docId: "Sales_SalesOrderDetail.csv",
-    aliasId: "SO_51823",
-  },
-  {
-    id: "ALERT-FIN-LOSS-2",
-    category: "financial_risk",
-    dept: "sales",
-    severity: "high",
-    variant: "danger",
-    Icon: TrendingDown,
-    badgeLabel: isVi ? "Bán lỗ dưới giá vốn (-$14,846 USD)" : "Sold Below Standard Cost (-$14,846)",
-    detectedAt: isVi ? "Phân tích giá vốn & biên lợi nhuận" : "SalesOrder & Margin Analyzer",
-    title: isVi
-      ? "Đơn hàng #46380 (Golf and Cycle Store) bán dưới giá vốn tiêu chuẩn"
-      : "Order #46380 (Golf and Cycle Store) sold below standard cost",
-    description: isVi
-      ? "Đơn hàng #46380 bán 11 sản phẩm 'Mountain-100 Black, 42' với đơn giá sau chiết khấu 35% là $548.44 USD, thấp hơn giá vốn tiêu chuẩn $1,898.09 USD. Khoản lỗ gộp phát sinh: -$14,846.24 USD."
-      : "Order #46380 sold 11x 'Mountain-100 Black, 42' at net unit price $548.44 USD (after 35% discount) vs standard cost $1,898.09 USD, incurring -$14,846.24 USD gross loss.",
-    meta: [
-      { label: isVi ? "Khách hàng:" : "Customer:", value: "CUST-29562 (Golf and Cycle Store)" },
-      { label: isVi ? "Mã đơn hàng:" : "Order ID:", value: "Order #46380" },
-      { label: isVi ? "Sản phẩm:" : "Product:", value: "Mountain-100 Black, 42 (SL: 11, Chiết khấu: 35%)" },
-      { label: isVi ? "Lỗ biên lợi nhuận:" : "Margin Loss:", value: "-$14,846.24 USD", highlight: "var(--red, #DC2626)" },
-    ],
-    orderId: 46380,
-    docId: "Sales_SalesOrderDetail.csv",
-    aliasId: "SO_46380",
-  },
-  {
-    id: "ALERT-FIN-DISC",
-    category: "financial_risk",
-    dept: "sales",
-    severity: "medium",
-    variant: "warning",
-    Icon: TrendingDown,
-    badgeLabel: isVi ? "Chiết khấu đột biến (40%)" : "Abnormal Discount (40%)",
-    detectedAt: isVi ? "Phân tích đơn hàng" : "SalesOrder Analysis",
-    title: isVi
-      ? "Đơn hàng #69471 (Brakes and Gears) chiết khấu vượt trần 40%"
-      : "Order #69471 (Brakes and Gears) discount spike 40%",
-    description: isVi
-      ? "Đơn hàng #69471 áp dụng mức giảm giá đơn giá lên tới 40% cho sản phẩm 'Mountain-500 Silver, 40', vượt ngưỡng chiết khấu thông thường cho khách hàng này. Doanh thu dòng: $677.99 USD."
-      : "Order #69471 applies a 40% discount on 'Mountain-500 Silver, 40', exceeding normal tier discount policies. Line revenue: $677.99 USD.",
-    meta: [
-      { label: isVi ? "Khách hàng:" : "Customer:", value: "CUST-29818 (Brakes and Gears)" },
-      { label: isVi ? "Mã đơn hàng:" : "Order ID:", value: "Order #69471" },
-      { label: isVi ? "Tỷ lệ chiết khấu:" : "Discount Rate:", value: "40%", highlight: "var(--amber, #D97706)" },
-      { label: isVi ? "Doanh thu dòng:" : "Line Revenue:", value: "$677.99 USD" },
-    ],
-    orderId: 69471,
-    docId: "Sales_SalesOrderDetail.csv",
-    aliasId: "SO_69471",
-  },
-];
-
 export default function RiskView({ onNavigate, lang = "vi", role = "executive", currentUser }) {
   const isVi = lang === "vi";
   
@@ -213,85 +87,95 @@ export default function RiskView({ onNavigate, lang = "vi", role = "executive", 
   const normRole = String(role || currentUser?.role || currentUser?.id || "executive").toLowerCase();
   const isExecOrAdmin = normRole === "executive" || normRole === "it_admin" || normRole === "admin" || normRole === "ceo" || normRole === "cfo" || currentUser?.id === "executive" || currentUser?.id === "it_admin" || currentUser?.id === "admin";
   const isManager = normRole === "knowledge_manager" || normRole === "manager" || normRole === "lead" || currentUser?.id === "knowledge_manager";
-  const isStandardSales = !isExecOrAdmin && !isManager;
 
   const userDept = currentUser?.department || (isVi ? "Kinh doanh & Bán hàng" : "Sales & BD");
-  const isLegalDept = (currentUser?.department || "").toLowerCase().includes("pháp chế") || (currentUser?.department || "").toLowerCase().includes("legal");
 
   const [filter, setFilter] = useState("all");
   const [resolved, setResolved] = useState({});
-  const [showEmpty, setShowEmpty] = useState(false);
   const [liveAlerts, setLiveAlerts] = useState([]);
+  const [summary, setSummary] = useState(null);
+  const [rbacInfo, setRbacInfo] = useState(null);
   const [isLoadingLive, setIsLoadingLive] = useState(true);
+  const [loadError, setLoadError] = useState(null);
 
   const loadAlerts = async () => {
     setIsLoadingLive(true);
+    setLoadError(null);
     try {
       const res = await fetchRiskAlerts(currentUser || role, currentUser?.department || "Kinh doanh");
-      if (res && res.success && res.data && res.data.length > 0) {
-        setLiveAlerts(res.data);
+      if (res && res.success) {
+        setLiveAlerts(Array.isArray(res.data) ? res.data : []);
+        setSummary(res.summary || null);
+        setRbacInfo(res.rbac || null);
+      } else {
+        setLiveAlerts([]);
+        setLoadError(isVi ? "Không thể tải cảnh báo từ máy chủ." : "Failed to load alerts from server.");
       }
     } catch (err) {
       console.warn("[RiskView] Failed to fetch live alerts:", err);
+      setLiveAlerts([]);
+      setLoadError(isVi ? "Lỗi kết nối máy chủ cảnh báo rủi ro." : "Risk alert service unavailable.");
     } finally {
       setIsLoadingLive(false);
     }
   };
 
-  // Truy vấn dữ liệu cảnh báo thực tế từ Backend API (Neo4j & Qdrant)
   useEffect(() => {
     loadAlerts();
   }, [role, currentUser]);
 
-  // US23, US34, UC.20: PHÂN QUYỀN DATA SCOPE THEO ĐẶC TẢ
-  const sourceAlerts = liveAlerts.length > 0 ? liveAlerts : ALL_ALERTS_DATA(isVi);
-  const rawAlerts = isExecOrAdmin
-    ? sourceAlerts
-    : isManager
-    ? (isLegalDept
-        ? sourceAlerts.filter((a) => a.dept === "legal" || a.category === "legal_risk")
-        : (sourceAlerts.filter((a) => a.dept === "sales" || a.category === "financial_risk").length > 0
-            ? sourceAlerts.filter((a) => a.dept === "sales" || a.category === "financial_risk")
-            : sourceAlerts))
-    : (sourceAlerts.filter((a) => a.category === "financial_risk").length > 0
-        ? sourceAlerts.filter((a) => a.category === "financial_risk")
-        : sourceAlerts);
+  const rawAlerts = liveAlerts;
+  const allowLegal = rbacInfo ? Boolean(rbacInfo.allowLegal) : (isExecOrAdmin || (isManager && /pháp chế|legal/i.test(userDept)));
 
+  const isFinancialAlert = (a) =>
+    ["financial_risk", "order_drop", "FINANCIAL_RISK", "NEGATIVE_MARGIN", "ABNORMAL_DISCOUNT"].includes(a.category);
+  const isLegalAlert = (a) =>
+    ["legal_risk", "legal_anomaly", "LEGAL_COMPLIANCE", "contract_expiring"].includes(a.category);
   const isCriticalAlert = (a) =>
     (a.severity || "").toLowerCase() === "critical" || a.variant === "danger" || a.variant === "critical";
-  const countFinancial = rawAlerts.filter((a) => a.category === "financial_risk" || a.category === "order_drop" || a.category === "FINANCIAL_RISK").length;
-  const countLegal = rawAlerts.filter((a) => a.category === "legal_risk" || a.category === "legal_anomaly" || a.category === "LEGAL_COMPLIANCE").length;
-  const countHigh = rawAlerts.filter(isCriticalAlert).length;
 
-  const visible = showEmpty
-    ? []
-    : rawAlerts.filter((a) => {
-        if (resolved[a.id]) return false;
-        if (filter === "financial_risk") return a.category === "financial_risk" || a.category === "order_drop" || a.category === "FINANCIAL_RISK";
-        if (filter === "legal_risk") return a.category === "legal_risk" || a.category === "legal_anomaly" || a.category === "LEGAL_COMPLIANCE";
-        if (filter === "high") return isCriticalAlert(a);
-        return true;
+  const activeAlerts = rawAlerts.filter((a) => !resolved[a.id]);
+  const countFinancial = activeAlerts.filter(isFinancialAlert).length;
+  const countLegal = activeAlerts.filter(isLegalAlert).length;
+  const countHigh = activeAlerts.filter(isCriticalAlert).length;
+
+  const visible = activeAlerts.filter((a) => {
+    if (filter === "financial_risk") return isFinancialAlert(a);
+    if (filter === "legal_risk") return isLegalAlert(a);
+    if (filter === "high") return isCriticalAlert(a);
+    return true;
+  });
+
+  const handleResolve = async (id) => {
+    setResolved((prev) => ({ ...prev, [id]: true }));
+    try {
+      await resolveRiskAlert(id, currentUser || role);
+    } catch (err) {
+      console.warn("[RiskView] Persist resolve failed:", err);
+      setResolved((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
       });
+    }
+  };
 
-  const handleResolve = (id) => setResolved((prev) => ({ ...prev, [id]: true }));
-
-  // Filter Buttons theo tiêu chí phân quyền chuẩn hóa 2 trụ cột rủi ro thật: Pháp lý & Tài chính
   const filterBtns = isExecOrAdmin
     ? [
-        { key: "all", label: `${isVi ? "Tất cả cảnh báo vĩ mô" : "All Enterprise Alerts"} (${rawAlerts.length})` },
+        { key: "all", label: `${isVi ? "Tất cả cảnh báo vĩ mô" : "All Enterprise Alerts"} (${activeAlerts.length})` },
         { key: "high", label: `${isVi ? "Mức độ Nghiêm trọng" : "Critical"} (${countHigh})`, variant: "danger" },
         { key: "legal_risk", label: `${isVi ? "Rủi ro Pháp lý" : "Legal Risks"} (${countLegal})`, variant: "purple" },
         { key: "financial_risk", label: `${isVi ? "Rủi ro Tài chính & Giá vốn" : "Financial & Margin Risks"} (${countFinancial})`, variant: "warning" },
       ]
     : isManager
     ? [
-        { key: "all", label: `${isVi ? "Tất cả cảnh báo phòng ban" : "All Department Alerts"} (${rawAlerts.length})` },
+        { key: "all", label: `${isVi ? "Tất cả cảnh báo phòng ban" : "All Department Alerts"} (${activeAlerts.length})` },
         { key: "high", label: `${isVi ? "Mức độ Cao" : "Critical"} (${countHigh})`, variant: "danger" },
-        { key: "legal_risk", label: `${isVi ? "Rủi ro Pháp lý" : "Legal Risks"} (${countLegal})`, variant: "purple" },
+        ...(allowLegal ? [{ key: "legal_risk", label: `${isVi ? "Rủi ro Pháp lý" : "Legal Risks"} (${countLegal})`, variant: "purple" }] : []),
         { key: "financial_risk", label: `${isVi ? "Rủi ro Tài chính" : "Financial Risks"} (${countFinancial})`, variant: "warning" },
       ]
     : [
-        { key: "all", label: `${isVi ? "Cảnh báo Kinh doanh & Giá vốn" : "All Sales Alerts"} (${rawAlerts.length})` },
+        { key: "all", label: `${isVi ? "Cảnh báo Kinh doanh & Giá vốn" : "All Sales Alerts"} (${activeAlerts.length})` },
         { key: "high", label: `${isVi ? "Mức độ Cao" : "Critical"} (${countHigh})`, variant: "danger" },
         { key: "financial_risk", label: `${isVi ? "Rủi ro Giá vốn & Chiết khấu" : "Margin & Discount Risks"} (${countFinancial})`, variant: "warning" },
       ];
@@ -312,13 +196,13 @@ export default function RiskView({ onNavigate, lang = "vi", role = "executive", 
           actions={
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
               {filterBtns.map(({ key, label, variant }) => {
-                const isActive = filter === key && !showEmpty;
+                const isActive = filter === key;
                 return (
                   <Button
                     key={key}
                     variant={isActive ? (variant || "primary") : "secondary"}
                     size="sm"
-                    onClick={() => { setFilter(key); setShowEmpty(false); }}
+                    onClick={() => setFilter(key)}
                   >
                     {label}
                   </Button>
@@ -378,7 +262,11 @@ export default function RiskView({ onNavigate, lang = "vi", role = "executive", 
                 </span>
               </div>
               <div style={{ fontSize: "12px", color: "var(--text-3, #64748B)", marginTop: "2px", lineHeight: 1.4 }}>
-                {isVi ? "Bán dưới giá vốn & chiết khấu đột biến" : "Sales below cost & discount spikes"}
+                {summary?.negativeMarginOrders
+                  ? (isVi
+                      ? `${summary.negativeMarginOrders.toLocaleString()} đơn bán dưới giá vốn trên Neo4j`
+                      : `${summary.negativeMarginOrders.toLocaleString()} below-cost orders in Neo4j`)
+                  : (isVi ? "Bán dưới giá vốn, chiết khấu vượt trần & sụt giảm VIP" : "Below-cost sales, discount spikes & VIP drops")}
               </div>
             </div>
           </div>
@@ -425,7 +313,13 @@ export default function RiskView({ onNavigate, lang = "vi", role = "executive", 
                 </span>
               </div>
               <div style={{ fontSize: "12px", color: "var(--text-3, #64748B)", marginTop: "2px", lineHeight: 1.4 }}>
-                {isVi ? "74 hợp đồng thiếu trần bồi thường, 52 thiếu chấm dứt" : "74 uncapped liability, 52 no termination"}
+                {allowLegal
+                  ? (summary?.totalAnalyzedContracts
+                      ? (isVi
+                          ? `${summary.missingLiability} thiếu trần bồi thường, ${summary.missingTermination} thiếu chấm dứt / ${summary.totalAnalyzedContracts} HĐ`
+                          : `${summary.missingLiability} no liability cap, ${summary.missingTermination} no termination / ${summary.totalAnalyzedContracts} contracts`)
+                      : (isVi ? "Theo dõi điều khoản bảo vệ trên đồ thị Neo4j" : "Tracked via Neo4j clause graph"))
+                  : (isVi ? "Phạm vi dữ liệu thuộc phòng Pháp chế & Ban Điều hành" : "Scoped to Legal Department & Executives")}
               </div>
             </div>
           </div>
@@ -479,12 +373,20 @@ export default function RiskView({ onNavigate, lang = "vi", role = "executive", 
         </div>
 
         {/* ── ALERTS LIST / EMPTY STATE ─────────────────────── */}
-        {showEmpty || visible.length === 0 ? (
+        {isLoadingLive ? (
+          <EmptyState
+            icon={RefreshCw}
+            title={isVi ? "Đang truy vấn cảnh báo từ đồ thị tri thức Neo4j..." : "Loading live risk alerts from Neo4j..."}
+            description={isVi ? "Hệ thống đang kiểm tra biên lợi nhuận, chiết khấu, doanh số VIP và điều khoản hợp đồng." : "Analyzing margins, discounts, VIP trends and contract clauses."}
+          />
+        ) : visible.length === 0 ? (
           <EmptyState
             icon={ShieldCheck}
-            title={isVi ? "Không còn cảnh báo rủi ro tồn đọng" : "No active risk alerts remaining"}
+            title={loadError || (isVi ? "Không còn cảnh báo rủi ro tồn đọng" : "No active risk alerts remaining")}
             description={
-              isExecOrAdmin
+              loadError
+                ? (isVi ? "Vui lòng kiểm tra kết nối backend và thử tải lại." : "Please verify backend connectivity and retry.")
+                : isExecOrAdmin
                 ? (isVi
                     ? "Toàn bộ hợp đồng và các giao dịch kinh doanh trên đồ thị tri thức đều an toàn, nằm trong biên độ tuân thủ chuẩn."
                     : "All enterprise contracts and business orders on the knowledge graph are safe and compliant.")
@@ -493,11 +395,11 @@ export default function RiskView({ onNavigate, lang = "vi", role = "executive", 
                     ? `Toàn bộ hợp đồng và hoạt động kinh doanh thuộc phạm vi ${userDept} đang vận hành ổn định.`
                     : `All contracts and activities within ${userDept} are running within normal parameters.`)
                 : (isVi
-                    ? "Toàn bộ hợp đồng phòng Kinh doanh được giao đều an toàn, không có giao dịch bất thường trong ca làm việc."
-                    : "All assigned sales contracts and orders remain safe during this shift.")
+                    ? "Toàn bộ giao dịch phòng Kinh doanh trong phạm vi phân quyền đều đã được xử lý hoặc ở trạng thái an toàn."
+                    : "All assigned sales orders remain safe or resolved.")
             }
-            actionLabel={isVi ? "Khôi phục dữ liệu mẫu" : "Restore sample alerts"}
-            onAction={() => { setShowEmpty(false); setFilter("all"); setResolved({}); }}
+            actionLabel={isVi ? "Tải lại dữ liệu" : "Reload alerts"}
+            onAction={() => { setFilter("all"); loadAlerts(); }}
           />
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>

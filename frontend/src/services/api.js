@@ -748,6 +748,17 @@ export async function fetchRiskAlerts(roleOrUser = "standard", dept = "Kinh doan
   return null;
 }
 
+export async function resolveRiskAlert(alertId, roleOrUser = null) {
+  const isUserObj = roleOrUser && typeof roleOrUser === "object";
+  const headers = getAuthHeaders(isUserObj ? roleOrUser : null);
+  const res = await fetch(`${API_BASE}/dashboard/risk-alerts/${encodeURIComponent(alertId)}/resolve`, {
+    method: "POST",
+    headers,
+  });
+  if (!res.ok) throw new Error(`Resolve failed (${res.status})`);
+  return await res.json();
+}
+
 // ============================================================================
 // M1 DATA SYNC — AEGIS LOCAL FILE WATCHER STATUS API
 // ============================================================================
@@ -903,6 +914,12 @@ export const submitShiftReport = (id, currentUser = null) => shiftReportCall(`/$
 // decision: "approve" | "reject" (reject requires a comment)
 export const signoffDepartmentShiftReport = (submissionId, comment = "", currentUser = null, decision = "approve") =>
   shiftReportCall(`/${submissionId}/review`, "POST", { decision, comment }, currentUser);
+
+export const escalateDepartmentReports = (department, currentUser = null) =>
+  shiftReportCall("/escalate", "POST", { department }, currentUser);
+
+export const fetchEscalatedReports = (currentUser = null) =>
+  shiftReportCall("/escalated", "GET", null, currentUser);
 
 export async function synthesizeDepartmentReport(dept = null, timeframe = "today", currentUser = null) {
   try {

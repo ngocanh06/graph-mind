@@ -186,10 +186,7 @@ export default function GranularRbacMatrix({ lang = "vi" }) {
         setInitialPolicies(JSON.parse(JSON.stringify(def)));
       }
     } catch (err) {
-      const def = getPresetPolicies("SALES");
-      setPolicies(def);
-      setInitialPolicies(JSON.parse(JSON.stringify(def)));
-      showToast("Đang hiển thị cấu hình phân quyền đề xuất mặc định.", "info");
+      showToast(err?.message || "Không thể tải Ma trận Phân quyền từ máy chủ. Vui lòng kiểm tra quyền Admin hoặc kết nối backend.", "error");
     } finally {
       setLoading(false);
     }
@@ -290,6 +287,9 @@ export default function GranularRbacMatrix({ lang = "vi" }) {
           ...cur,
           can_query: nextQuery,
           can_view_citation: nextQuery,
+          can_edit: nextQuery ? cur.can_edit : false,
+          can_upload: nextQuery ? cur.can_upload : false,
+          can_view_sensitive: nextQuery ? cur.can_view_sensitive : false,
           data_scope: nextQuery
             ? (role === "ADMIN" || role === "EXECUTIVE" ? "ALL_DEPARTMENTS" : "OWN_DEPARTMENT")
             : "NONE",

@@ -131,6 +131,11 @@ export default function GraphPanel({ lang = "vi", onSelectNode = null, initialSe
   const [draggedNodeId, setDraggedNodeId] = useState(null);
   const [hoveredNodeId, setHoveredNodeId] = useState(null);
   const [nodePositions, setNodePositions] = useState({});
+  const panRef = useRef(pan);
+  useEffect(() => { panRef.current = pan; }, [pan]);
+  const zoomRef = useRef(zoom);
+  useEffect(() => { zoomRef.current = zoom; }, [zoom]);
+  const dragMetaRef = useRef({ startX: 0, startY: 0, moved: false, offsetX: 0, offsetY: 0 });
 
   // 1. Fetch Status & Graph Data scoped by Role RBAC
   const loadData = useCallback(async () => {
@@ -272,7 +277,7 @@ export default function GraphPanel({ lang = "vi", onSelectNode = null, initialSe
 
     // 1. Check local nodes in current graphData
     const lower = clean.toLowerCase();
-    const idMatch = clean.match(/\d+/)?.[0];
+    const idMatch = clean.match(/^(?:CUST|SO|ORDER|PROD)[-#\s]*(\d+)$/i)?.[1] || (/^\d+$/.test(clean) ? clean : null);
     const currentNodes = nodesRef.current || [];
     const local = currentNodes.find(n => {
       const nm = (n.name || "").toLowerCase();
@@ -289,8 +294,9 @@ export default function GraphPanel({ lang = "vi", onSelectNode = null, initialSe
     // 2. Query Neo4j live backend only if node does not exist in local canvas
     try {
       const searchKey = idMatch || clean;
-      const res = await searchNeo4jNodes(searchKey, 5, effectiveRoleRef.current);
-      const target = (res?.data || []).find(n => (n._labels || []).some(l => (allowedLabelsRef.current || []).includes(l)));
+      const res = await searchNeo4jNodes(searchKey, 15, effectiveRoleRef.current);
+      const allowed = (res?.data || []).filter(n => (n._labels || []).some(l => (allowedLabelsRef.current || []).includes(l)));
+      const target = allowed.find(n => (n.name || "").toLowerCase().includes(lower)) || allowed[0];
       if (target && target._id) {
         const exp = await expandNeo4jNode(target._id, 20, effectiveRoleRef.current);
         const newN = (exp?.data?.nodes || []).filter(n => (n._labels || []).some(l => (allowedLabelsRef.current || []).includes(l)));
@@ -325,15 +331,15 @@ export default function GraphPanel({ lang = "vi", onSelectNode = null, initialSe
     }
   }, [centerOnNode]);
 
-  // Auto-focus when initialSearch prop changes (only once per search term)
+  // Auto-focus when initialSearch prop changes (wait for initial loadData so it doesn't overwrite)
   useEffect(() => {
-    if (!initialSearch) return;
+    if (!initialSearch || loading) return;
     const term = typeof initialSearch === "string" ? initialSearch.trim() : (initialSearch?.name || initialSearch?.id || "");
     if (!term) return;
     if (term === lastInitialSearchRef.current) return;
     lastInitialSearchRef.current = term;
     handleSearchAndFocus(term);
-  }, [initialSearch, handleSearchAndFocus]);
+  }, [initialSearch, loading, handleSearchAndFocus]);
 
   // Degrees and neighbors for Neo4j Bloom dandelion layout & interactions
   const { nodeDegrees, nodeNeighbors } = useMemo(() => {
@@ -359,7 +365,7 @@ export default function GraphPanel({ lang = "vi", onSelectNode = null, initialSe
     const raw = typeof searchTerm === "string" ? searchTerm : (searchTerm?.name || "");
     if (!raw.trim()) return nodes;
     const term = raw.toLowerCase();
-    const idMatch = raw.match(/\d+/)?.[0];
+    const idMatch = raw.match(/^(?:CUST|SO|ORDER|PROD)[-#\s]*(\d+)$/i)?.[1] || (/^\d+$/.test(raw.trim()) ? raw.trim() : null);
 
     const matchIds = new Set();
     nodes.forEach(n => {
@@ -460,26 +466,79 @@ export default function GraphPanel({ lang = "vi", onSelectNode = null, initialSe
     setNodePositions(newPositions);
   }, [nodes, rels, nodeDegrees]);
 
-  // 3. Pan / Zoom handlers
-  const handleMouseDown = (e) => {
-    if (e.target.tagName === "svg" || e.target.id === "graph-background") {
-      setIsPanning(true);
-      setPanStart({ x: e.clientX - pan.x, y: e.clientY - pan.y });
+  // 3. Pan / Zoom / Drag handlers (zoom-to-cursor, drag threshold, zero stuck state)
+  const zoomAtPoint = useCallback((factor, clientX, clientY) => {
+    const svg = svgRef.current;
+    const oldZoom = zoomRef.current;
+    const oldPan = panRef.current;
+    const newZoom = Math.max(0.25, Math.min(3.5, oldZoom * factor));
+    if (newZoom === oldZoom) return;
+    let cx = 440, cy = 290;
+    if (svg) {
+      const rect = svg.getBoundingClientRect();
+      cx = clientX != null ? (clientX - rect.left) : rect.width / 2;
+      cy = clientY != null ? (clientY - rect.top) : rect.height / 2;
     }
+    const ratio = newZoom / oldZoom;
+    setZoom(newZoom);
+    setPan({
+      x: cx - (cx - oldPan.x) * ratio,
+      y: cy - (cy - oldPan.y) * ratio,
+    });
+  }, []);
+
+  // Native non-passive wheel listener so scrolling zooms smoothly without scrolling the page
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const onWheel = (e) => {
+      e.preventDefault();
+      // Trackpad pinch or smooth mouse wheel
+      const factor = e.deltaY < 0 ? 1.12 : 0.89;
+      zoomAtPoint(factor, e.clientX, e.clientY);
+    };
+    svg.addEventListener("wheel", onWheel, { passive: false });
+    return () => svg.removeEventListener("wheel", onWheel);
+  }, [zoomAtPoint, activeTab, loading]);
+
+  // Global mouseup so dragging/panning never gets stuck if pointer leaves canvas
+  useEffect(() => {
+    const onGlobalUp = () => {
+      setIsPanning(false);
+      setDraggedNodeId(null);
+    };
+    window.addEventListener("mouseup", onGlobalUp);
+    return () => window.removeEventListener("mouseup", onGlobalUp);
+  }, []);
+
+  const handleMouseDown = (e) => {
+    if (e.button !== 0 && e.button !== 1) return;
+    if (e.button === 1) e.preventDefault();
+    dragMetaRef.current = { startX: e.clientX, startY: e.clientY, moved: false, offsetX: 0, offsetY: 0 };
+    setIsPanning(true);
+    setPanStart({ x: e.clientX - panRef.current.x, y: e.clientY - panRef.current.y });
   };
 
   const handleMouseMove = (e) => {
+    if (isPanning || draggedNodeId) {
+      const dx = e.clientX - dragMetaRef.current.startX;
+      const dy = e.clientY - dragMetaRef.current.startY;
+      if (Math.hypot(dx, dy) > 4) dragMetaRef.current.moved = true;
+    }
     if (isPanning) {
       setPan({ x: e.clientX - panStart.x, y: e.clientY - panStart.y });
     } else if (draggedNodeId) {
       const svg = svgRef.current;
       if (!svg) return;
       const rect = svg.getBoundingClientRect();
-      const mouseX = (e.clientX - rect.left - pan.x) / zoom;
-      const mouseY = (e.clientY - rect.top - pan.y) / zoom;
+      const mouseX = (e.clientX - rect.left - panRef.current.x) / zoomRef.current;
+      const mouseY = (e.clientY - rect.top - panRef.current.y) / zoomRef.current;
       setNodePositions(prev => ({
         ...prev,
-        [draggedNodeId]: { x: mouseX, y: mouseY }
+        [draggedNodeId]: {
+          x: mouseX + dragMetaRef.current.offsetX,
+          y: mouseY + dragMetaRef.current.offsetY,
+        }
       }));
     }
   };
@@ -487,12 +546,6 @@ export default function GraphPanel({ lang = "vi", onSelectNode = null, initialSe
   const handleMouseUp = () => {
     setIsPanning(false);
     setDraggedNodeId(null);
-  };
-
-  const handleWheel = (e) => {
-    e.preventDefault();
-    const zoomFactor = e.deltaY < 0 ? 1.12 : 0.89;
-    setZoom(z => Math.max(0.3, Math.min(3.5, z * zoomFactor)));
   };
 
   const resetViewport = () => {
@@ -549,7 +602,6 @@ export default function GraphPanel({ lang = "vi", onSelectNode = null, initialSe
     lastInitialSearchRef.current = nodeKey; // Prevent circular feedback loop with initialSearch
     setSelectedNode(node);
     setSelectedRel(null);
-    centerOnNode(node._id);
     if (onSelectNode) {
       onSelectNode(nodeKey, node);
     }
@@ -972,7 +1024,7 @@ export default function GraphPanel({ lang = "vi", onSelectNode = null, initialSe
                       : `Graph: ${filteredNodes.length} nodes · ${rels.length} live edges`}
                   </span>
                   <span style={{ color: "var(--text-4)", fontSize: 10.5 }}>
-                    {isVi ? "(Kéo thả để di chuyển · Cuộn chuột để thu phóng)" : "(Drag to pan · Scroll to zoom)"}
+                    {isVi ? "(Kéo nền để di chuyển · Cuộn chuột thu phóng tại con trỏ · Nhấp đúp node để mở rộng)" : "(Drag canvas to pan · Scroll to zoom at cursor · Double-click node to expand)"}
                   </span>
                 </span>
               )}
@@ -986,14 +1038,14 @@ export default function GraphPanel({ lang = "vi", onSelectNode = null, initialSe
               padding: 6, borderRadius: 8, border: "1px solid var(--border)", boxShadow: "var(--shadow-md)"
             }}>
               <button
-                onClick={() => setZoom(z => Math.min(3.5, z * 1.2))}
+                onClick={() => zoomAtPoint(1.2)}
                 title={isVi ? "Phóng to" : "Zoom In"}
                 style={{ width: 28, height: 28, borderRadius: 6, border: "1px solid var(--border)", background: "var(--surface-2)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-1)" }}
               >
                 <i className="fa-solid fa-plus text-xs" />
               </button>
               <button
-                onClick={() => setZoom(z => Math.max(0.3, z / 1.2))}
+                onClick={() => zoomAtPoint(1 / 1.2)}
                 title={isVi ? "Thu nhỏ" : "Zoom Out"}
                 style={{ width: 28, height: 28, borderRadius: 6, border: "1px solid var(--border)", background: "var(--surface-2)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-1)" }}
               >
@@ -1030,12 +1082,16 @@ export default function GraphPanel({ lang = "vi", onSelectNode = null, initialSe
               id="graph-background"
               width="100%"
               height="100%"
-              style={{ cursor: isPanning ? "grabbing" : "grab" }}
+              style={{ cursor: draggedNodeId ? "grabbing" : isPanning ? "grabbing" : "grab", touchAction: "none" }}
               onMouseDown={handleMouseDown}
               onMouseMove={handleMouseMove}
               onMouseUp={handleMouseUp}
               onMouseLeave={() => setHoveredNodeId(null)}
-              onWheel={handleWheel}
+              onDoubleClick={(e) => {
+                if (e.target === svgRef.current || e.target.id === "graph-background") {
+                  resetViewport();
+                }
+              }}
             >
               <defs>
                 {/* Arrow markers */}
@@ -1176,16 +1232,32 @@ export default function GraphPanel({ lang = "vi", onSelectNode = null, initialSe
                       transform={`translate(${pos.x}, ${pos.y}) scale(${isHovered ? 1.12 : 1})`}
                       onClick={(e) => {
                         e.stopPropagation();
+                        if (dragMetaRef.current.moved) return;
                         handleNodeClick(n);
+                      }}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        handleExpandNode(n._id);
                       }}
                       onMouseEnter={() => setHoveredNodeId(n._id)}
                       onMouseLeave={() => setHoveredNodeId(null)}
                       onMouseDown={(e) => {
+                        if (e.button === 1) return; // Allow middle-click pan over nodes
                         e.stopPropagation();
+                        const svg = svgRef.current;
+                        let offsetX = 0, offsetY = 0;
+                        if (svg) {
+                          const rect = svg.getBoundingClientRect();
+                          const mx = (e.clientX - rect.left - panRef.current.x) / zoomRef.current;
+                          const my = (e.clientY - rect.top - panRef.current.y) / zoomRef.current;
+                          offsetX = pos.x - mx;
+                          offsetY = pos.y - my;
+                        }
+                        dragMetaRef.current = { startX: e.clientX, startY: e.clientY, moved: false, offsetX, offsetY };
                         setDraggedNodeId(n._id);
                       }}
                       style={{
-                        cursor: "pointer",
+                        cursor: draggedNodeId === n._id ? "grabbing" : "grab",
                         transition: draggedNodeId === n._id ? "none" : "transform 0.15s ease-out, opacity 0.2s",
                         opacity: isNodeDimmed ? 0.2 : 1
                       }}

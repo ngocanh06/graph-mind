@@ -1,0 +1,10 @@
+# RBAC Functional Test Cases — GraphMind
+
+| Test Case ID | Category | Test Scenario | Preconditions | Test Data | Steps | Expected Result | Actual Result | Status | Severity | Related Module | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| RBAC-TC-001 | Functional | Admin loads Granular RBAC Matrix | Admin JWT | `admin@graphmind.ai` | `GET /api/admin/rbac-matrix` | 200 OK with 4 roles × 5 depts | 200 OK, 5 resource types & 4 roles returned | PASS | High | M6 RBAC Matrix | Live API probe |
+| RBAC-TC-002 | Functional | User reads own effective scope | Standard JWT | `ops@graphmind.ai` | `GET /api/admin/rbac-matrix/user-scope/me` | 200 OK with real DB dept & matrix flags | 200 OK, `department_code` resolved from DB (not hardcoded `SALES`) | PASS | High | M6 RBAC Matrix | Live API probe |
+| RBAC-TC-003 | Functional | Parent-child invariant on matrix update | Pydantic schema | `can_query=False, can_edit=True, can_upload=True, can_view_sensitive=True` | Construct `PolicyCellUpdate` | All child flags forced `False`, `data_scope="NONE"` | Forced `False` & `"NONE"` | PASS | High | M6 Schema | `test_rbac_security_audit.py` |
+| RBAC-TC-004 | Functional | Reject invalid role/resource/scope enum | Admin JWT | `role_code="HACKER"` | `PUT /api/admin/rbac-matrix` | 422 Unprocessable Entity | 422 `role_code không hợp lệ: HACKER` | PASS | High | M6 RBAC Matrix | Live API probe |
+| RBAC-TC-005 | Functional | Per-dept `can_view_sensitive` enabled on LEGAL only | Standard scope `SALES+LEGAL`, `sensitive={"LEGAL"}` | Legal `CONFIDENTIAL`, Sales `CONFIDENTIAL`, Sales `INTERNAL` | Evaluate `build_acl_filter(scope).matches_payload()` | Legal CONFIDENTIAL=True, Sales CONFIDENTIAL=False, Sales INTERNAL=True | Exact match | PASS | High | Core RBAC | `test_step2b3_acl_filter.py` |
+| RBAC-TC-006 | Functional | Disable `can_view_sensitive` everywhere | Standard scope `sensitive=set()` | Legal `CONFIDENTIAL`, Legal `INTERNAL` | Evaluate `build_acl_filter(scope).matches_payload()` | CONFIDENTIAL=False, INTERNAL=True | Exact match | PASS | High | Core RBAC | `test_step2b3_acl_filter.py` |

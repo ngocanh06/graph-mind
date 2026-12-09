@@ -15,11 +15,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 try:
-    from app.core.rbac import get_user_scope, ScopeContext
+    from app.core.rbac import get_user_scope, ScopeContext, normalize_dept
     from app.db.postgres.database import get_db
     from app.db.postgres.models.shift_report import ShiftReport
 except ImportError:
-    from core.rbac import get_user_scope, ScopeContext
+    from core.rbac import get_user_scope, ScopeContext, normalize_dept
     from db.postgres.database import get_db
     from db.postgres.models.shift_report import ShiftReport
 
@@ -47,6 +47,10 @@ class ReportBody(BaseModel):
 class ReviewBody(BaseModel):
     decision: str = Field(..., pattern="^(approve|reject)$")
     comment: Optional[str] = Field("", max_length=2000)
+
+
+class EscalateBody(BaseModel):
+    department: Optional[str] = Field(None, max_length=100)
 
 
 def _hash(r: ShiftReport) -> str:
@@ -102,6 +106,36 @@ async def create_report(body: ReportBody, scope: ScopeContext = Depends(get_user
     return {"success": True, "report": r.to_dict()}
 
 
+@router.get("/escalated")
+async def escalated_reports(scope: ScopeContext = Depends(get_user_scope), db: AsyncSession = Depends(get_db)):
+    if not scope.is_unrestricted:
+        raise HTTPException(403, "Chỉ Ban Giám Đốc mới có quyền xem hộp thư đệ trình (BR-05).")
+    rows = (await db.execute(
+        select(ShiftReport)
+        .where(ShiftReport.status.in_(["ESCALATED", "EXEC_APPROVED", "EXEC_REJECTED"]))
+        .order_by(ShiftReport.updated_at.desc())
+    )).scalars().all()
+    return {"success": True, "reports": [r.to_dict() for r in rows]}
+
+
+@router.post("/escalate")
+async def escalate_reports(body: EscalateBody, scope: ScopeContext = Depends(get_user_scope), db: AsyncSession = Depends(get_db)):
+    if scope.role not in MANAGER_ROLES:
+        raise HTTPException(403, "Chỉ Trưởng phòng mới có quyền đệ trình báo cáo lên Ban Giám Đốc.")
+    dept = normalize_dept(body.department) if body.department else scope.canonical_dept
+    if not scope.is_unrestricted and not scope.is_department_allowed(dept):
+        raise HTTPException(403, "Chỉ được đệ trình báo cáo thuộc phòng ban mình phụ trách (BR-04).")
+    rows = (await db.execute(
+        select(ShiftReport).where(ShiftReport.department == dept, ShiftReport.status == "APPROVED")
+    )).scalars().all()
+    if not rows:
+        raise HTTPException(422, "Chưa có báo cáo ca nào đã duyệt để đệ trình Ban Giám Đốc.")
+    for r in rows:
+        r.status = "ESCALATED"
+    await db.flush()
+    return {"success": True, "count": len(rows), "ids": [str(r.id) for r in rows]}
+
+
 @router.put("/{report_id}")
 async def update_report(report_id: str, body: ReportBody, scope: ScopeContext = Depends(get_user_scope), db: AsyncSession = Depends(get_db)):
     r = await _get(db, report_id)
@@ -132,18 +166,24 @@ async def review_report(report_id: str, body: ReviewBody, scope: ScopeContext = 
     if scope.role not in MANAGER_ROLES:
         raise HTTPException(403, "Chỉ Trưởng phòng hoặc Ban Giám Đốc mới có quyền duyệt báo cáo ca (BR-04).")
     r = await _get(db, report_id)
-    if not scope.is_unrestricted and scope.canonical_dept != r.department:
+    if not scope.is_unrestricted and not scope.is_department_allowed(r.department):
         raise HTTPException(403, "Chỉ được duyệt báo cáo thuộc phòng ban mình phụ trách (BR-04).")
     if r.author_id == scope.user.user_id:
         raise HTTPException(403, "Không được tự duyệt báo cáo của chính mình.")
-    if r.status != "SUBMITTED":
+    if r.status == "ESCALATED":
+        if not scope.is_unrestricted:
+            raise HTTPException(403, "Chỉ Ban Giám Đốc mới có quyền phê duyệt báo cáo đã đệ trình.")
+        next_status = "EXEC_APPROVED" if body.decision == "approve" else "EXEC_REJECTED"
+    elif r.status == "SUBMITTED":
+        next_status = "APPROVED" if body.decision == "approve" else "REJECTED"
+    else:
         raise HTTPException(409, f"Báo cáo đang ở trạng thái {r.status}, không thể duyệt.")
     comment = (body.comment or "").strip()
     if body.decision == "reject" and not comment:
         raise HTTPException(422, "Cần ghi lý do khi từ chối báo cáo.")
     if _hash(r) != r.content_hash:
         raise HTTPException(409, "Nội dung báo cáo đã bị thay đổi sau khi gửi.")
-    r.status = "APPROVED" if body.decision == "approve" else "REJECTED"
+    r.status = next_status
     r.signed_by = scope.user.full_name or scope.user.username
     r.signed_at = datetime.now(timezone.utc)
     r.manager_comment = comment

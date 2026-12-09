@@ -284,8 +284,9 @@ async def reset_matrix(db: AsyncSession, admin: User, dept_scope: str = "SALES")
 async def get_user_knowledge_permissions(user: User, db: AsyncSession) -> UserKnowledgePermissionsResponse:
     """
     Data Scope Resolver (Mục 6.2.2 tiền đề cho AI Copilot & Smart Search):
-    Đọc quyền tri thức chi tiết của user dựa trên role & department của user trong DB.
+    Đọc quyền tri thức chi tiết của user dựa trên role & department thực tế của user trong DB.
     """
+    from sqlalchemy import text
     await ensure_table_created(db)
     role_code = normalize_role_code(getattr(user, "role", "standard"))
 
@@ -293,9 +294,12 @@ async def get_user_knowledge_permissions(user: User, db: AsyncSession) -> UserKn
     if hasattr(user, "department") and user.department:
         user_dept = normalize_dept_code(user.department)
     elif getattr(user, "department_id", None):
-        user_dept = "SALES"
-    else:
-        user_dept = "ALL"
+        dept_res = await db.execute(
+            text("SELECT name FROM departments WHERE department_id = :d_id"),
+            {"d_id": user.department_id},
+        )
+        row = dept_res.fetchone()
+        user_dept = normalize_dept_code(row[0]) if row and row[0] else "ALL"
 
     stmt = select(KnowledgeAccessPolicy).where(
         KnowledgeAccessPolicy.role_code == role_code,
@@ -303,30 +307,35 @@ async def get_user_knowledge_permissions(user: User, db: AsyncSession) -> UserKn
     )
     result = await db.execute(stmt)
     policies = result.scalars().all()
+    dept_policies = [p for p in policies if p.department_code == user_dept]
+    effective_policies = dept_policies if dept_policies else policies
 
     allowed_resources = []
     can_view_sensitive_any = False
     max_scope = "NONE"
     perms_by_resource = {}
 
-    for p in policies:
-        can_up = getattr(p, "can_upload", False) or p.can_edit
+    for p in effective_policies:
+        can_query = bool(p.can_query)
+        can_edit = bool(p.can_edit) if can_query else False
+        can_up = bool(getattr(p, "can_upload", False)) if can_query else False
+        can_sens = bool(p.can_view_sensitive) if can_query else False
         perms_by_resource[p.resource_type] = {
-            "can_query": p.can_query,
-            "can_view_citation": p.can_view_citation,
-            "can_edit": p.can_edit,
+            "can_query": can_query,
+            "can_view_citation": bool(p.can_view_citation) if can_query else False,
+            "can_edit": can_edit,
             "can_upload": can_up,
-            "can_view_sensitive": p.can_view_sensitive,
-            "data_scope": p.data_scope,
+            "can_view_sensitive": can_sens,
+            "data_scope": p.data_scope if can_query else "NONE",
         }
-        if p.can_query:
+        if can_query:
             allowed_resources.append(p.resource_type)
-        if p.can_view_sensitive:
-            can_view_sensitive_any = True
-        if p.data_scope == "ALL_DEPARTMENTS":
-            max_scope = "ALL_DEPARTMENTS"
-        elif p.data_scope == "OWN_DEPARTMENT" and max_scope != "ALL_DEPARTMENTS":
-            max_scope = "OWN_DEPARTMENT"
+            if can_sens:
+                can_view_sensitive_any = True
+            if p.data_scope == "ALL_DEPARTMENTS":
+                max_scope = "ALL_DEPARTMENTS"
+            elif p.data_scope == "OWN_DEPARTMENT" and max_scope != "ALL_DEPARTMENTS":
+                max_scope = "OWN_DEPARTMENT"
 
     return UserKnowledgePermissionsResponse(
         user_id=user.user_id,

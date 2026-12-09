@@ -5,18 +5,22 @@ import VectorSearchPanel from "./VectorSearchPanel";
 import KnowledgeExplorerView from "./KnowledgeExplorerView";
 import { fetchMultiFacetSearch } from "../../services/api";
 
-export default function SearchView({ onNavigate, onSelectEntity, t, lang, role = "standard", currentUser }) {
+export default function SearchView({ onNavigate, onSelectEntity, searchIntent = null, t, lang, role = "standard", currentUser }) {
   const isVi = lang === "vi";
   const isSalesRole = role === "standard";
   const isManagerRole = role === "knowledge_manager";
   const isExecRole = role === "executive";
 
   // Mặc định mở tab Tìm kiếm thông minh ("search") cho tất cả các vai trò
-  const [activeTab, setActiveTab] = useState("search");
+  const [activeTab, setActiveTab] = useState(searchIntent?.tab || "search");
 
   useEffect(() => {
     setActiveTab("search");
   }, [role]);
+
+  useEffect(() => {
+    if (searchIntent?.tab) setActiveTab(searchIntent.tab);
+  }, [searchIntent]);
 
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
@@ -397,7 +401,7 @@ export default function SearchView({ onNavigate, onSelectEntity, t, lang, role =
         <KnowledgeExplorerView lang={lang} embedded={true} currentUser={currentUser} role={role} />
       ) : activeTab === "neo4j" ? (
         <div style={{ background: "var(--surface, #fff)", padding: "20px", borderRadius: "var(--r-xl, 14px)", border: "1px solid var(--border)", boxShadow: "var(--shadow-sm)", minHeight: 650 }}>
-          <GraphPanel lang={lang} onSelectNode={onSelectEntity} />
+          <GraphPanel lang={lang} onSelectNode={onSelectEntity} initialSearch={searchIntent?.query || ""} role={role} currentUser={currentUser} />
         </div>
       ) : activeTab === "qdrant" ? (
         <div style={{

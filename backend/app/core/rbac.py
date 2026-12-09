@@ -324,7 +324,7 @@ def filter_graph_entities_by_scope(
         if labels and not any(l in allowed_labels for l in labels):
             continue
 
-        # 2. Classification check (Fail-closed)
+        # 2. Classification check (Fail-closed, honoring per-resource RBAC matrix sensitivity)
         classification = str(
             ent.get("classification")
             or ent.get("classification_level")
@@ -332,9 +332,12 @@ def filter_graph_entities_by_scope(
             or ""
         ).strip().upper()
 
+        sensitive_res = getattr(scope, "sensitive_resources", None) if scope else None
         allowed_cls = getattr(scope, "allowed_classifications", None) if scope else None
         if not allowed_cls:
-            if canonical_role in [ROLE_EXECUTIVE, ROLE_MANAGER]:
+            if sensitive_res is not None:
+                allowed_cls = {"PUBLIC", "INTERNAL", "RESTRICTED", "CONFIDENTIAL"} if sensitive_res else {"PUBLIC", "INTERNAL"}
+            elif canonical_role in [ROLE_EXECUTIVE, ROLE_MANAGER]:
                 allowed_cls = {"PUBLIC", "INTERNAL", "RESTRICTED", "CONFIDENTIAL"}
             else:
                 allowed_cls = {"PUBLIC", "INTERNAL"}
@@ -351,7 +354,6 @@ def filter_graph_entities_by_scope(
             continue
 
         # 3. Department / Resource Type check (Fail-closed)
-        is_doc_entity = any(l in ["Document", "Contract", "Clause", "File"] for l in labels)
         node_dept = (
             ent.get("department")
             or ent.get("dept")
@@ -370,8 +372,13 @@ def filter_graph_entities_by_scope(
         if not res_type or res_type == "UNKNOWN":
             continue
 
-        if res_type in allowed_res:
-            filtered.append(ent)
+        if res_type not in allowed_res:
+            continue
+
+        if sensitive_res is not None and classification in ("RESTRICTED", "CONFIDENTIAL") and res_type not in sensitive_res:
+            continue
+
+        filtered.append(ent)
 
     return filtered
 
@@ -539,6 +546,7 @@ class ScopeContext:
     canonical_dept: str
     allowed_depts: Set[str] = field(default_factory=set)
     allowed_resources: Set[str] = field(default_factory=set)
+    sensitive_resources: Optional[Set[str]] = None
 
     @property
     def department(self) -> str:
@@ -635,6 +643,7 @@ class ACLFilter:
     allowed_depts: Set[str]
     allowed_classifications: Set[str]
     can_view_sensitive: bool
+    sensitive_depts: Optional[Set[str]] = None
     qdrant_filter: Optional[Dict[str, Any]] = None
     cypher_where: str = "1=1"
     shadow_mode: bool = False
@@ -734,6 +743,16 @@ class ACLFilter:
                 payload
             )
 
+        if (
+            self.sensitive_depts is not None
+            and classification in ("RESTRICTED", "CONFIDENTIAL")
+            and canon_dept not in self.sensitive_depts
+        ):
+            return self._block_or_shadow(
+                f"Sensitive classification '{classification}' not enabled for department '{canon_dept}'",
+                payload
+            )
+
         return True
 
 
@@ -762,13 +781,28 @@ def build_acl_filter(scope: ScopeContext, shadow_mode: Optional[bool] = None) ->
             shadow_mode=shadow_mode,
         )
 
-    # Determine if user has can_view_sensitive permission (Least Privilege: Executive and Managers only)
-    can_view_sensitive = (
-        scope.is_unrestricted
-        or scope.role.upper() in ("EXECUTIVE", "ADMIN", "DEPARTMENT_MANAGER", "KNOWLEDGE_MANAGER", "MANAGER")
-    )
-    if scope.role.upper() in ("STANDARD", "STANDARD_USER"):
-        can_view_sensitive = False
+    # Determine if user has can_view_sensitive permission.
+    # Honor per-resource RBAC Matrix (scope.sensitive_resources) when loaded from DB;
+    # otherwise fall back to role-based Least Privilege defaults.
+    sensitive_depts: Optional[Set[str]] = None
+    if scope.sensitive_resources is not None:
+        sensitive_depts = set()
+        for res in scope.sensitive_resources:
+            folder = RESOURCE_TO_FOLDER.get(res)
+            if folder:
+                sensitive_depts.add(normalize_dept(folder))
+                sensitive_depts.add(folder)
+        if "accounting_procurement" in sensitive_depts:
+            sensitive_depts.add("accounting")
+        sensitive_depts.discard("unknown")
+        can_view_sensitive = bool(sensitive_depts)
+    else:
+        can_view_sensitive = (
+            scope.is_unrestricted
+            or scope.role.upper() in ("EXECUTIVE", "ADMIN", "DEPARTMENT_MANAGER", "KNOWLEDGE_MANAGER", "MANAGER")
+        )
+        if scope.role.upper() in ("STANDARD", "STANDARD_USER"):
+            can_view_sensitive = False
 
     allowed_classifications = {"PUBLIC", "INTERNAL"}
     if can_view_sensitive:
@@ -790,19 +824,63 @@ def build_acl_filter(scope: ScopeContext, shadow_mode: Optional[bool] = None) ->
     canon_keys.add("public")
     canon_keys.add("general")
 
-    # Strict positive allowlist for Qdrant (fail-closed, canonical key)
-    must_conditions = [
-        {"key": "department_key", "match": {"any": sorted(canon_keys)}},
-        {"key": "classification", "match": {"any": sorted(allowed_classifications)}},
-    ]
+    # Strict positive allowlist for Qdrant & Cypher (fail-closed, canonical key)
+    sens_canon_keys: Set[str] = set()
+    if sensitive_depts is not None:
+        for d in sensitive_depts:
+            k = normalize_dept(d)
+            if k != "unknown":
+                sens_canon_keys.add(k)
+            else:
+                sens_canon_keys.add(d.strip().lower())
+        sens_canon_keys &= canon_keys
 
-    qdrant_filter: Dict[str, Any] = {
-        "must": must_conditions,
-    }
+    is_partial_sensitive = (
+        can_view_sensitive
+        and sensitive_depts is not None
+        and bool(sens_canon_keys)
+        and sens_canon_keys != (canon_keys - {"common", "public", "general"})
+    )
 
-    cypher_dept_list = [f"'{k}'" for k in sorted(canon_keys)]
-    cypher_cls_list = [f"'{c.upper()}'" for c in sorted(allowed_classifications)]
-    cypher_where = f"toLower(coalesce(n.deptKey, n.department_id, n.domain, '')) IN [{', '.join(cypher_dept_list)}] AND toUpper(n.classification) IN [{', '.join(cypher_cls_list)}]"
+    if is_partial_sensitive:
+        qdrant_filter: Dict[str, Any] = {
+            "must": [
+                {
+                    "should": [
+                        {
+                            "must": [
+                                {"key": "department_key", "match": {"any": sorted(canon_keys)}},
+                                {"key": "classification", "match": {"any": ["INTERNAL", "PUBLIC"]}},
+                            ]
+                        },
+                        {
+                            "must": [
+                                {"key": "department_key", "match": {"any": sorted(sens_canon_keys)}},
+                                {"key": "classification", "match": {"any": ["CONFIDENTIAL", "RESTRICTED"]}},
+                            ]
+                        },
+                    ]
+                }
+            ]
+        }
+        cypher_dept_list = [f"'{k}'" for k in sorted(canon_keys)]
+        cypher_sens_list = [f"'{k}'" for k in sorted(sens_canon_keys)]
+        dept_expr = "toLower(coalesce(n.deptKey, n.department_id, n.domain, ''))"
+        cypher_where = (
+            f"(({dept_expr} IN [{', '.join(cypher_dept_list)}] AND toUpper(n.classification) IN ['INTERNAL', 'PUBLIC']) "
+            f"OR ({dept_expr} IN [{', '.join(cypher_sens_list)}] AND toUpper(n.classification) IN ['CONFIDENTIAL', 'RESTRICTED']))"
+        )
+    else:
+        must_conditions = [
+            {"key": "department_key", "match": {"any": sorted(canon_keys)}},
+            {"key": "classification", "match": {"any": sorted(allowed_classifications)}},
+        ]
+        qdrant_filter = {
+            "must": must_conditions,
+        }
+        cypher_dept_list = [f"'{k}'" for k in sorted(canon_keys)]
+        cypher_cls_list = [f"'{c.upper()}'" for c in sorted(allowed_classifications)]
+        cypher_where = f"toLower(coalesce(n.deptKey, n.department_id, n.domain, '')) IN [{', '.join(cypher_dept_list)}] AND toUpper(n.classification) IN [{', '.join(cypher_cls_list)}]"
 
     # NOTE: shadow_mode NEVER loosens qdrant_filter or cypher_where pre-filters.
     # Pre-filtering remains strictly enforcing; shadow events are recorded for in-memory checks.
@@ -813,6 +891,7 @@ def build_acl_filter(scope: ScopeContext, shadow_mode: Optional[bool] = None) ->
         allowed_depts=scope.allowed_depts,
         allowed_classifications=allowed_classifications,
         can_view_sensitive=can_view_sensitive,
+        sensitive_depts=sensitive_depts,
         qdrant_filter=qdrant_filter,
         cypher_where=cypher_where,
         shadow_mode=shadow_mode,
@@ -960,6 +1039,7 @@ async def get_user_scope(
 
     # Dynamically read policies from PostgreSQL knowledge_access_policies
     allowed_resources = set()
+    sensitive_resources: Optional[Set[str]] = None
     try:
         from app.modules.m6_admin_security.rbac_matrix_model import KnowledgeAccessPolicy
         from app.modules.m6_admin_security.rbac_matrix_service import normalize_dept_code
@@ -982,6 +1062,10 @@ async def get_user_scope(
         dept_policies = [p for p in policies if p.department_code == user_dept_code]
         effective_policies = dept_policies if dept_policies else policies
         allowed_resources = {p.resource_type for p in effective_policies if p.can_query}
+        sensitive_resources = {
+            p.resource_type for p in effective_policies
+            if p.can_query and p.can_view_sensitive
+        }
 
         if not allowed_resources and role_code == "STANDARD_USER":
             user_res = FOLDER_TO_RESOURCE.get(canonical)
@@ -1013,4 +1097,5 @@ async def get_user_scope(
         canonical_dept=canonical,
         allowed_depts=allowed_depts,
         allowed_resources=allowed_resources,
+        sensitive_resources=sensitive_resources,
     )

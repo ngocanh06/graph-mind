@@ -1,5 +1,29 @@
 services:
   # ============================================================================
+  # POSTGRESQL RELATIONAL DATABASE
+  # ============================================================================
+  postgres:
+    image: postgres:18-alpine
+    container_name: postgres_db
+    restart: unless-stopped
+    ports:
+      - "${POSTGRES_DOCKER_PORT:-5433}:5432"
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-change_me_in_env}
+      - POSTGRES_DB=${POSTGRES_DB:-graph-mind}
+    volumes:
+      - ./postgres_data:/var/lib/postgresql
+      - ./graphmind.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-graph-mind}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - graphmind-net
+
+  # ============================================================================
   # NEO4J GRAPH DATABASE
   # ============================================================================
   neo4j:
@@ -62,7 +86,11 @@ services:
       - QDRANT_HOST=qdrant
       - QDRANT_PORT=6333
       - QDRANT_COLLECTION_NAME=cuad_contracts
-      - POSTGRES_SERVER=${POSTGRES_SERVER:-host.docker.internal}
+      - POSTGRES_SERVER=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-change_me_in_env}
+      - POSTGRES_DB=${POSTGRES_DB:-graph-mind}
       - AEGIS_AGENT_API_KEY=${AEGIS_AGENT_API_KEY:-change_me_in_env}
       - INFERENCE_ENGINE_URL=${INFERENCE_ENGINE_URL:-http://host.docker.internal:11434}
       - MODEL_NAME=${MODEL_NAME:-qwen2.5-7b-graphmind}
@@ -70,6 +98,8 @@ services:
     volumes:
       - graphmind_documents:/data
     depends_on:
+      postgres:
+        condition: service_healthy
       neo4j:
         condition: service_healthy
       qdrant:
@@ -129,6 +159,7 @@ services:
 #   1. graphmind_documents: Dedicated named volume for raw monitored documents (/data)
 #   2. qdrant_data: Vector database storage (isolated in ./qdrant_data)
 #   3. neo4j_data: Graph database property store (isolated in ./neo4j_data)
+#   4. postgres_data: Relational database storage (isolated in ./postgres_data)
 # ============================================================================
 volumes:
   graphmind_documents:

@@ -1495,7 +1495,7 @@ def test_f02_v3_upload_lock_held_throughout_storage_write(monkeypatch):
         return b""
     mock_file.read = mock_read
 
-    res = asyncio.run(upload_document_to_central_storage(file=mock_file, department="legal"))
+    res = asyncio.run(upload_document_to_central_storage(file=mock_file, department="legal", auth_ctx={"type": "agent", "is_admin": True}))
     assert res["success"] is True
 
     assert lock_events[0].startswith("acquire:")
@@ -1553,7 +1553,7 @@ def test_f02_v3_all_six_mutation_call_sites_protected(monkeypatch):
         return b""
     mock_file.read = mock_read_blocked
     with pytest.raises(HTTPException) as exc_up:
-        asyncio.run(upload_document_to_central_storage(file=mock_file, department="legal"))
+        asyncio.run(upload_document_to_central_storage(file=mock_file, department="legal", auth_ctx={"type": "agent", "is_admin": True}))
     assert exc_up.value.status_code == 409
 
     # 5. handle_file_deleted
@@ -2437,9 +2437,9 @@ def test_ut83_citation_excludes_evidence_filtered_from_prompt():
     assert res["success"] is True
     assert "used_chunks" in res
     assert "used_entities" in res
-    # Sliced to max 5 chunks and max 4 entities
+    # Sliced to max 5 chunks and max 5 entities
     assert len(res["used_chunks"]) == 5
-    assert len(res["used_entities"]) == 4
+    assert len(res["used_entities"]) == 5
     # The 6th and 7th chunks were NOT serialized into the prompt
     assert all(c["chunk_index"] < 5 for c in res["used_chunks"])
 

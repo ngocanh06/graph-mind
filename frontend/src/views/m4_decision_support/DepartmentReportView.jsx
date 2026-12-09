@@ -42,6 +42,7 @@ const Printer = makeFa("fa-solid fa-print");
 const MessageSquare = makeFa("fa-solid fa-comment-dots");
 import { Badge, Button, Modal } from "../../components/ui";
 import {
+  escalateDepartmentReports,
   fetchDepartmentActivityReport,
   signoffDepartmentShiftReport,
   synthesizeDepartmentReport
@@ -59,6 +60,9 @@ const STATUS_UI = {
   SUBMITTED: { c: "#d97706", vi: "CHỜ DUYỆT", en: "PENDING" },
   APPROVED: { c: "#059669", vi: "ĐÃ DUYỆT & KÝ SỐ", en: "APPROVED" },
   REJECTED: { c: "#dc2626", vi: "ĐÃ TỪ CHỐI", en: "REJECTED" },
+  ESCALATED: { c: "#0891b2", vi: "CHỜ BAN GIÁM ĐỐC DUYỆT", en: "PENDING BOARD" },
+  EXEC_APPROVED: { c: "#047857", vi: "BGD ĐÃ PHÊ DUYỆT", en: "BOARD APPROVED" },
+  EXEC_REJECTED: { c: "#b91c1c", vi: "BGD TỪ CHỐI", en: "BOARD REJECTED" },
 };
 
 export default function DepartmentReportView({
@@ -199,14 +203,26 @@ export default function DepartmentReportView({
   };
 
   // Handle formal escalation to C-Level
-  const handleEscalateToCLevel = () => {
+  const handleEscalateToCLevel = async () => {
     setIsEscalating(true);
-    setTimeout(() => {
+    try {
+      const res = await escalateDepartmentReports(activeDept, currentUser);
+      if (res?.success) {
+        setEscalateModalOpen(false);
+        showToast(isVi
+          ? `Đã đệ trình ${res.count} báo cáo đã duyệt lên Ban Giám Đốc.`
+          : `Escalated ${res.count} approved report(s) to the Executive Board.`);
+        await loadReport(activeDept, timeframe);
+      } else {
+        showToast(res?.detail || (isVi ? "Không thể đệ trình báo cáo." : "Escalation failed."));
+      }
+    } finally {
       setIsEscalating(false);
-      setEscalateModalOpen(false);
-      showToast(isVi ? "Đã đệ trình báo cáo tổng hợp phòng ban lên Ban Giám Đốc (Mã hồ sơ: #BGD-ESC-2026-92)!" : "Dossier formally transmitted to the Executive Board (File #BGD-ESC-2026-92)!");
-    }, 1200);
+    }
   };
+
+  const canReview = (sub) =>
+    (sub?.status === "SUBMITTED" && !isSpecialist) || (sub?.status === "ESCALATED" && isExecOrAdmin);
 
   const handleCopySummary = () => {
     const textToCopy = liveSynthesis || (reportData?.escalations ? reportData.escalations.map(e => `• [${e.priority}] ${e.title}: ${e.description}`).join("\n") : "");
@@ -540,6 +556,7 @@ export default function DepartmentReportView({
               <span>{isSynthesizing ? (isVi ? "Đang tổng hợp..." : "Synthesizing...") : (isVi ? "Tổng hợp số liệu" : "Synthesize Report")}</span>
             </button>
 
+            {!isExecOrAdmin && (
             <button
               onClick={() => setEscalateModalOpen(true)}
               className="btn-emerald"
@@ -552,6 +569,7 @@ export default function DepartmentReportView({
               <Send size={14} />
               <span>{isVi ? "Gửi duyệt Ban Giám Đốc" : "Submit for Approval"}</span>
             </button>
+            )}
           </div>
         </div>
 
@@ -843,7 +861,7 @@ export default function DepartmentReportView({
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
               <span style={{ fontSize: "12px", color: "var(--text-3)" }}>
-                {isVi ? "Tiến độ duyệt:" : "Approval progress:"} <b>{submissions.filter(s => s.status === "APPROVED").length}/{submissions.length} ca</b>
+                {isVi ? "Tiến độ duyệt:" : "Approval progress:"} <b>{submissions.filter(s => ["APPROVED", "ESCALATED", "EXEC_APPROVED"].includes(s.status)).length}/{submissions.length} ca</b>
               </span>
             </div>
           </div>
@@ -886,7 +904,7 @@ export default function DepartmentReportView({
                           onClick={() => handleOpenSignoff(sub)}
                           style={{ padding: "6px 12px", borderRadius: "6px", border: "1px solid var(--border)", background: "var(--surface)", color: "var(--text-2)", fontSize: "12px", fontWeight: "600", cursor: "pointer" }}
                         >
-                          {sub.status === "SUBMITTED" && !isSpecialist ? (isVi ? "Xem & Duyệt" : "Review") : (isVi ? "Xem chi tiết" : "View")}
+                          {canReview(sub) ? (isVi ? "Xem & Duyệt" : "Review") : (isVi ? "Xem chi tiết" : "View")}
                         </button>
                       </td>
                     </tr>
@@ -1159,6 +1177,7 @@ export default function DepartmentReportView({
               </div>
             </div>
 
+            {!isExecOrAdmin && (
             <button
               onClick={() => setEscalateModalOpen(true)}
               className="btn-emerald"
@@ -1167,6 +1186,7 @@ export default function DepartmentReportView({
               <Send size={15} />
               <span>{isVi ? "Đệ Trình Lên Ban Giám Đốc" : "Transmit to Board"}</span>
             </button>
+            )}
           </div>
         </div>
       )}
@@ -1206,7 +1226,7 @@ export default function DepartmentReportView({
                 value={managerComment}
                 onChange={(e) => setManagerComment(e.target.value)}
                 rows={3}
-                disabled={!(!isSpecialist && targetSubmission.status === "SUBMITTED")}
+                disabled={!canReview(targetSubmission)}
                 style={{
                   width: "100%",
                   padding: "10px",
@@ -1229,7 +1249,7 @@ export default function DepartmentReportView({
               >
                 {isVi ? "Hủy" : "Cancel"}
               </button>
-              {!isSpecialist && targetSubmission.status === "SUBMITTED" && (
+              {canReview(targetSubmission) && (
                 <>
                   <button
                     onClick={() => handleConfirmSignoff("reject")}

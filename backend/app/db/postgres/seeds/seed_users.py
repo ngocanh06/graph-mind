@@ -35,7 +35,7 @@ SEED_USERS = [
         "full_name": "Executive (Lãnh đạo)",
         "password": "123456",
         "role": "executive",
-        "is_superuser": True,
+        "is_superuser": False,
         "is_active": True,
     },
     {

@@ -42,8 +42,6 @@ def canonical_role(user_or_role) -> str:
 def is_system_admin(user) -> bool:
     if user is None:
         return False
-    if getattr(user, "is_superuser", False):
-        return True
     return canonical_role(user) == "it_admin"
 
 

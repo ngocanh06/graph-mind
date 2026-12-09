@@ -1,6 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Icon from '../../components/ui/Icon';
-import { generateExecutiveBriefing, fetchExecutiveKPIs } from '../../services/api';
+import { generateExecutiveBriefing, fetchExecutiveKPIs, fetchEscalatedReports, signoffDepartmentShiftReport } from '../../services/api';
 import DepartmentReportView from "./DepartmentReportView";
 import ShiftReportEditor from "./ShiftReportEditor";
 
@@ -29,6 +29,30 @@ export default function ReportsView({ onNavigate, t, lang, role = "executive", c
       ? "Hệ thống GraphMind AI ghi nhận doanh thu toàn doanh nghiệp đạt $123.2M USD trên 31,465 đơn hàng. Mô hình đồ thị tri thức phát hiện 2 tài khoản VIP có tín hiệu sụt giảm đặt hàng (Brakes and Gears -32%, Excellent Riding Supplies -44%). Về mặt pháp lý, có 74 hợp đồng thiếu điều khoản trần bồi thường và 52 hợp đồng thiếu điều khoản chấm dứt, cần rà soát khẩn cấp trước kỳ quyết toán Q3."
       : "GraphMind platform recorded total enterprise revenue of $123.2M USD across 31,465 orders. The knowledge graph identified 2 VIP accounts with churn signals (Brakes and Gears -32%, Excellent Riding Supplies -44%). In legal governance, 74 contracts lack indemnification caps and 52 lack termination clauses, requiring immediate C-Suite review."
   );
+
+  // Executive inbox of escalated department shift reports
+  const [escalated, setEscalated] = useState([]);
+  const loadEscalated = async () => {
+    if (!isExecRole && !isAdminRole) return;
+    const res = await fetchEscalatedReports(currentUser);
+    if (res?.success) setEscalated(res.reports || []);
+  };
+  useEffect(() => { if (reportMode === "executive") loadEscalated(); }, [reportMode]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleExecDecision = async (report, decision) => {
+    let comment = "";
+    if (decision === "reject") {
+      comment = window.prompt(isVi ? "Nhập lý do từ chối:" : "Rejection reason:") || "";
+      if (!comment.trim()) return;
+    }
+    const res = await signoffDepartmentShiftReport(report.id, comment, currentUser, decision);
+    if (res?.success) {
+      showToast(decision === "approve" ? (isVi ? "Ban Giám Đốc đã phê duyệt báo cáo." : "Approved by Board.") : (isVi ? "Ban Giám Đốc đã từ chối báo cáo." : "Rejected by Board."));
+      loadEscalated();
+    } else {
+      showToast(res?.detail || (isVi ? "Thao tác thất bại." : "Action failed."));
+    }
+  };
 
   // Executive C-Suite Actions State (Spec Row 4)
   const [csuiteDiscountApproved, setCsuiteDiscountApproved] = useState(false);
@@ -431,6 +455,39 @@ if (isSalesRole && reportMode === "shift") {
           </button>
         </div>
       </div>
+
+      {/* EXECUTIVE INBOX: ESCALATED DEPARTMENT REPORTS */}
+      {(isExecRole || isAdminRole) && (
+        <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, padding: "16px 20px", display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <b style={{ fontSize: 14, color: "var(--text-1)" }}>
+              {isVi ? "Hộp Thư Đệ Trình Từ Các Phòng Ban" : "Department Escalation Inbox"} ({escalated.filter((r) => r.status === "ESCALATED").length} {isVi ? "chờ duyệt" : "pending"})
+            </b>
+            <button onClick={loadEscalated} className="btn sm">{isVi ? "Làm mới" : "Refresh"}</button>
+          </div>
+          {escalated.length === 0 ? (
+            <div style={{ fontSize: 12.5, color: "var(--text-4)" }}>
+              {isVi ? "Chưa có báo cáo nào được Trưởng phòng đệ trình lên Ban Giám Đốc." : "No escalated department reports yet."}
+            </div>
+          ) : escalated.map((r) => (
+            <div key={r.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "10px 12px", borderRadius: 8, background: "var(--surface-2)", border: "1px solid var(--border)" }}>
+              <div style={{ flex: 1, minWidth: 220 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text-1)" }}>
+                  [{r.department?.toUpperCase()}] {r.specialistName} (@{r.username}) · <span style={{ color: r.status === "ESCALATED" ? "#0891b2" : r.status === "EXEC_APPROVED" ? "#047857" : "#b91c1c" }}>{r.status === "ESCALATED" ? (isVi ? "Chờ BGD duyệt" : "Pending") : r.status === "EXEC_APPROVED" ? (isVi ? "BGD đã duyệt" : "Approved") : (isVi ? "BGD từ chối" : "Rejected")}</span>
+                </div>
+                <div style={{ fontSize: 12.5, color: "var(--text-2)", marginTop: 2 }}>{r.summary}</div>
+                {r.proposals && <div style={{ fontSize: 12, color: "#d97706", marginTop: 2 }}>{isVi ? "Kiến nghị:" : "Proposals:"} {r.proposals}</div>}
+              </div>
+              {r.status === "ESCALATED" && (
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button onClick={() => handleExecDecision(r, "reject")} className="btn sm" style={{ color: "#dc2626", borderColor: "#dc2626" }}>{isVi ? "Từ chối" : "Reject"}</button>
+                  <button onClick={() => handleExecDecision(r, "approve")} className="btn primary sm">{isVi ? "Phê duyệt" : "Approve"}</button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* REPORT CONFIGURATION PANEL */}
       <div className="report-config grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-space-sm bg-surface-container-low p-space-md rounded-lg border border-outline-variant/30">

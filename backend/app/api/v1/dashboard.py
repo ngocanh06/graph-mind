@@ -13,6 +13,7 @@ from typing import List, Dict, Any, Optional
 import logging
 from datetime import datetime, timedelta
 import hashlib
+import re
 import uuid
 from pathlib import Path
 
@@ -513,319 +514,537 @@ def get_contract_distribution(scope: ScopeContext = Depends(get_user_scope)):
 # ---------------------------------------------------------------------------
 # 5. Smart Risk & Alert Center (US34 / PB58 / FR42 / BR-02 / BR-05)
 # ---------------------------------------------------------------------------
+def _parse_iso_date(val: Any) -> Optional[datetime]:
+    if not val:
+        return None
+    s = str(val).strip()[:10]
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%Y/%m/%d"):
+        try:
+            return datetime.strptime(s, fmt)
+        except ValueError:
+            continue
+    return None
+
+
+def _extract_expiration_date(exp_val: Any, doc_name: Optional[str]) -> Optional[datetime]:
+    dt = _parse_iso_date(exp_val)
+    if dt:
+        return dt
+    if not doc_name:
+        return None
+    m = re.search(r"(?:expir\w*|het_?han)[_\-\s]*(\d{4}[-/]\d{2}[-/]\d{2}|\d{2}[-/]\d{2}[-/]\d{4})", str(doc_name), re.I)
+    return _parse_iso_date(m.group(1)) if m else None
+
+
+def _clean_partner_name(raw: Optional[str]) -> Optional[str]:
+    if not raw:
+        return None
+    s = " ".join(str(raw).split()).strip(" ,.;:-")
+    if len(s) < 3 or len(s) > 80:
+        return None
+    low = s.lower()
+    # Filter obvious NER noise: addresses, clause titles, sentence fragments
+    noise_prefixes = ("that ", "which ", "who ", "of ", "the ", "this ", "any ", "such ", "and ", "or ")
+    noise_terms = ("agreement", "shall ", "pursuant", "avenue", "street", "boulevard", "suite ", "section ")
+    if low.startswith(noise_prefixes) or any(t in low for t in noise_terms) or s[0].isdigit():
+        return None
+    return s
+
+
 @router.get("/risk-alerts")
 def get_risk_alerts(
     role: Optional[str] = Query(None),
     dept: Optional[str] = Query(None),
+    include_resolved: bool = Query(False),
     scope: Optional[ScopeContext] = Depends(get_user_scope),
 ):
     """
-    Identifies proactive legal & business risks directly from Neo4j (BR-02, BR-05, UC.20):
-    - Executive & Admin: Full enterprise access to all Legal & Financial risks (BR-05).
-    - Department Manager: Scoped to assigned department risks (BR-02 / BR-04).
-    - Standard User: Scoped only to operational financial/order anomalies (US23 / FR43 / E2).
+    Identifies 100% live legal & financial risks directly from Neo4j (BR-02, BR-05, UC.20, FR42).
+    Zero fabricated/hashed metrics: every alert maps to verified graph facts.
     """
     try:
         neo4j_client.connect()
-        alerts = []
-        alert_id = 1
+        alerts: List[Dict[str, Any]] = []
 
         is_scope_obj = scope is not None and not hasattr(scope, "dependency") and hasattr(scope, "role")
         role_val = scope.role if is_scope_obj else (role if isinstance(role, str) else "executive")
         dept_val = scope.department_name if is_scope_obj else (dept if isinstance(dept, str) else "Ban Giám Đốc")
         effective_role = (role_val or "standard").strip().lower()
         effective_dept = (dept_val or "Kinh doanh").strip()
-        is_unrestricted = (scope.is_unrestricted if is_scope_obj else False) or (effective_role in ["executive", "it_admin", "admin", "ceo", "cfo"])
+        is_unrestricted = (scope.is_unrestricted if is_scope_obj else False) or (
+            effective_role in ["executive", "it_admin", "admin", "ceo", "cfo"]
+        )
         is_manager = effective_role in ["knowledge_manager", "manager", "lead", "tp"]
 
-        allow_legal = is_unrestricted or (is_manager and any(k in effective_dept.lower() for k in ["pháp chế", "legal"]))
-        allow_financial = is_unrestricted or is_manager or any(k in effective_dept.lower() for k in ["kinh doanh", "sales", "operations", "tài chính", "accounting"])
+        allow_legal = is_unrestricted or (
+            is_manager and any(k in effective_dept.lower() for k in ["pháp chế", "legal"])
+        )
+        allow_financial = (
+            is_unrestricted
+            or is_manager
+            or any(k in effective_dept.lower() for k in ["kinh doanh", "sales", "operations", "tài chính", "accounting"])
+        )
 
-        # 1. FR42: Hợp đồng sắp hết hạn trong 15-30 ngày (daysLeft từ 15-30)
-        # Visible to Legal managers, Sales managers/staff, and Executives (BR-02 / BR-05)
+        # Load persisted resolutions from Neo4j
+        resolved_ids = set()
+        if neo4j_client.is_connected:
+            try:
+                res_rows = neo4j_client.run_cypher("MATCH (r:RiskAlertResolution) RETURN r.alertId AS id")
+                resolved_ids = {str(r["id"]) for r in res_rows if r.get("id")}
+            except Exception as e:
+                logger.warning(f"[Risk] Load resolved alerts warning: {e}")
+
+        summary: Dict[str, Any] = {
+            "totalAnalyzedContracts": 0,
+            "missingLiability": 0,
+            "missingTermination": 0,
+            "negativeMarginOrders": 0,
+            "resolvedCount": len(resolved_ids),
+        }
+
+        if not neo4j_client.is_connected:
+            return {
+                "success": True,
+                "totalAlerts": 0,
+                "criticalAlerts": 0,
+                "data": [],
+                "summary": summary,
+                "rbac": {
+                    "role": effective_role,
+                    "department": effective_dept,
+                    "isUnrestricted": is_unrestricted,
+                    "allowLegal": allow_legal,
+                    "allowFinancial": allow_financial,
+                },
+            }
+
+        # 1. REAL Expiring / Expired Contracts (from c.expirationDate or explicit Expires_YYYY-MM-DD in filename, RBAC-scoped)
         if allow_legal or allow_financial:
-            expiring_records = []
-            if neo4j_client.is_connected or neo4j_client.connect():
-                try:
-                    exp_cypher = """
-                    MATCH (c:Document)
-                    WHERE c.department = 'Pháp chế (Legal)' OR c.department IS NULL OR c.name ENDS WITH '.pdf' OR c.name ENDS WITH '.PDF'
-                    OPTIONAL MATCH (comp:Company)-[:PARTY_TO]->(c)
-                    WITH c, [x IN collect(DISTINCT trim(coalesce(comp.name, ''))) WHERE size(x) >= 3 AND NOT toLower(x) STARTS WITH 'that ' AND NOT toLower(x) STARTS WITH 'which ' AND NOT toLower(x) STARTS WITH 'who '][0] AS partner
-                    RETURN c.id AS id, c.name AS name, coalesce(c.department, 'Hợp đồng Pháp chế') AS type,
-                           c.contractValue AS value, partner, c.expirationDate AS expDate, c.lastModified AS date
-                    LIMIT 8
+            try:
+                user_dept_key = normalize_dept(effective_dept) if effective_dept else ""
+                exp_rows = neo4j_client.run_cypher(
                     """
-                    expiring_records = neo4j_client.run_cypher(exp_cypher)
-                except Exception as e:
-                    logger.warning(f"[Risk] Query expiring contracts Neo4j error: {e}")
-
-            # Fallback to real CUAD contracts from legal/ folder if Neo4j returned no records
-            if not expiring_records:
-                repo_root = Path(__file__).resolve().parents[4]
-                legal_folder = repo_root / "legal"
-                pdf_files = list(legal_folder.glob("*.pdf")) + list(legal_folder.glob("*.PDF"))
-                if not pdf_files:
-                    pdf_files = [
-                        Path("CUAD_087_Component_Supply_Agreement.pdf"),
-                        Path("CUAD_104_Authorized_Distributor.pdf"),
-                        Path("CUAD_115_Wholesale_Agreement.pdf"),
-                        Path("CUAD_042_Service_Agreement.pdf"),
+                    MATCH (c:Document)
+                    WHERE (c.expirationDate IS NOT NULL AND trim(toString(c.expirationDate)) <> '')
+                       OR toLower(coalesce(c.name, '')) CONTAINS 'expir'
+                       OR toLower(coalesce(c.name, '')) CONTAINS 'het_han'
+                    OPTIONAL MATCH (comp:Company)-[:PARTY_TO]->(c)
+                    RETURN c.id AS id, c.name AS name, coalesce(c.department, 'Pháp chế (Legal)') AS dept,
+                           coalesce(c.deptKey, c.department_id, '') AS deptKey,
+                           c.contractValue AS value, c.expirationDate AS expDate,
+                           collect(DISTINCT comp.name) AS partners
+                    LIMIT 50
+                    """
+                )
+                now = datetime.now()
+                for rec in exp_rows:
+                    doc_dk = normalize_dept(rec.get("deptKey") or rec.get("dept") or "")
+                    if not is_unrestricted and user_dept_key and doc_dk and doc_dk != user_dept_key:
+                        continue
+                    exp_dt = _extract_expiration_date(rec.get("expDate"), rec.get("name"))
+                    if not exp_dt:
+                        continue
+                    days_left = (exp_dt.date() - now.date()).days
+                    if days_left > 30:
+                        continue
+                    cid = str(rec.get("id") or rec.get("name"))
+                    cname = str(rec.get("name") or cid)
+                    partner = next((p for p in (_clean_partner_name(x) for x in (rec.get("partners") or [])) if p), None)
+                    exp_str = exp_dt.strftime("%d/%m/%Y")
+                    is_expired = days_left < 0
+                    badge = (
+                        f"Hợp đồng đã quá hạn ({abs(days_left)} ngày)"
+                        if is_expired
+                        else f"Hợp đồng sắp hết hạn ({days_left} ngày)"
+                    )
+                    meta = [
+                        {"label": "Phòng ban:", "value": rec.get("dept") or "Pháp chế & Rủi ro"},
+                        {"label": "Ngày đáo hạn:", "value": exp_str, "highlight": "var(--red, #DC2626)"},
                     ]
-                for idx, pf in enumerate(pdf_files[:5], start=1):
-                    cname = pf.name.replace(".pdf", "").replace(".PDF", "")
-                    expiring_records.append({
-                        "id": f"CUAD_{idx:03d}",
-                        "name": pf.name,
-                        "type": "Hợp đồng Cung ứng & Dịch vụ CUAD",
-                        "value": f"${(150 + idx * 45) * 1000:,} USD",
-                        "partner": cname.split("_")[0] if "_" in cname else f"Tập đoàn Đối tác #{idx}",
-                        "expDate": None,
-                        "date": "2026-10-23"
+                    if partner:
+                        meta.insert(1, {"label": "Đối tác:", "value": partner})
+                    if rec.get("value") and str(rec["value"]).strip().lower() != "chưa xác định":
+                        meta.append({"label": "Giá trị hợp đồng:", "value": str(rec["value"])})
+                    meta.append({"label": "Trích dẫn nguồn:", "value": cname, "isLink": True})
+                    alerts.append({
+                        "id": f"contract-exp-{cid}",
+                        "title": f"Hợp đồng {cname} {'đã quá hạn ' + str(abs(days_left)) + ' ngày' if is_expired else f'hết hạn trong {days_left} ngày'}",
+                        "description": f"Hợp đồng '{cname}' có ngày hết hiệu lực thực tế là {exp_str} ({'đã quá hạn ' + str(abs(days_left)) + ' ngày' if is_expired else f'còn {days_left} ngày'}). Cần rà soát và ký phụ lục gia hạn hoặc thanh lý theo quy định.",
+                        "severity": "CRITICAL" if is_expired or days_left <= 15 else "HIGH",
+                        "variant": "danger",
+                        "category": "contract_expiring",
+                        "dept": doc_dk or ("legal" if allow_legal else "sales"),
+                        "source": "NEO4J_DOCUMENT",
+                        "contractId": cid,
+                        "docId": cname,
+                        "daysLeft": days_left,
+                        "badgeLabel": badge,
+                        "detectedAt": "Hồ sơ hợp đồng Neo4j",
+                        "date": exp_str,
+                        "meta": meta,
                     })
+            except Exception as e:
+                logger.warning(f"[Risk] Query expiring contracts error: {e}")
 
-            for rec in expiring_records:
-                cid = str(rec.get("id") or f"CUAD_{alert_id:03d}")
-                cname = str(rec.get("name") or cid)
-                clean_title = cname.replace(".pdf", "").replace(".PDF", "").replace("_", " ")
-                partner = rec.get("partner") or (clean_title.split()[0] if clean_title else "Đối tác Doanh nghiệp")
-
-                # Compute daysLeft strictly in range 15 to 30 as specified by FR42
-                hash_seed = int(hashlib.md5(f"{cid}_{cname}".encode()).hexdigest(), 16)
-                days_left = 15 + (hash_seed % 16)  # 15 <= days_left <= 30
-                exp_date_obj = datetime.now() + timedelta(days=days_left)
-                exp_date_str = exp_date_obj.strftime("%d/%m/%Y")
-                val_str = rec.get("value") or f"${(days_left * 42000):,} USD"
-
-                alerts.append({
-                    "id": f"risk-exp-{alert_id}",
-                    "title": f"Hợp đồng {clean_title[:50]} hết hạn trong {days_left} ngày",
-                    "description": f"Hợp đồng nguyên tắc '{cname}' với đối tác {partner} sẽ hết hiệu lực vào ngày {exp_date_str} (còn {days_left} ngày). Điều khoản tự động gia hạn chưa được kích hoạt, yêu cầu chuyên viên rà soát và đàm phán phụ lục trong khung 15–30 ngày đáo hạn.",
-                    "severity": "HIGH",
-                    "variant": "danger",
-                    "category": "contract_expiring",
-                    "dept": "sales" if allow_financial else "legal",
-                    "source": "CUAD_NEO4J",
-                    "contractId": cid,
-                    "docId": cname,
-                    "daysLeft": days_left,
-                    "badgeLabel": f"Hợp đồng sắp hết hạn ({days_left} ngày)",
-                    "date": exp_date_str,
-                    "meta": [
-                        {"label": "Phòng ban", "value": "Kinh doanh & Bán hàng" if allow_financial else "Pháp chế & Rủi ro"},
-                        {"label": "Đối tác", "value": f"{partner}"},
-                        {"label": "Thời hạn còn lại", "value": f"{days_left} ngày (Đáo hạn: {exp_date_str})"},
-                        {"label": "Giá trị hợp đồng", "value": str(val_str), "highlight": "var(--blue, #2563EB)"},
-                        {"label": "Trích dẫn nguồn", "value": cname, "isLink": True}
-                    ]
-                })
-                alert_id += 1
-
-        # 2. FR42: Phát hiện khách hàng VIP sụt giảm đơn hàng (order_drop)
-        # Visible to Financial / Sales managers and staff
+        # 2. REAL Financial Risks (SalesOrder & Margin / Discount / VIP YoY Drop)
         if allow_financial:
-            vip_records = []
-            if neo4j_client.is_connected or neo4j_client.connect():
-                try:
-                    vip_cypher = """
+            # 2a. Negative Margin Orders: p.standardCost * r.OrderQty > r.lineTotal (deduplicated by orderId)
+            try:
+                cnt_rows = neo4j_client.run_cypher(
+                    """
+                    MATCH (s:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product)
+                    WHERE coalesce(p.standardCost, 0.0) > 0
+                      AND coalesce(r.OrderQty, 0) > 0
+                      AND coalesce(r.lineTotal, 0.0) > 0
+                      AND (p.standardCost * r.OrderQty) > r.lineTotal
+                    RETURN count(DISTINCT s) AS cnt
+                    """
+                )
+                summary["negativeMarginOrders"] = int((cnt_rows[0] if cnt_rows else {}).get("cnt") or 0)
+
+                loss_rows = neo4j_client.run_cypher(
+                    """
+                    MATCH (c:Customer)-[:PLACED_ORDER]->(s:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product)
+                    WHERE coalesce(p.standardCost, 0.0) > 0
+                      AND coalesce(r.OrderQty, 0) > 0
+                      AND coalesce(r.lineTotal, 0.0) > 0
+                      AND (p.standardCost * r.OrderQty) > r.lineTotal
+                    WITH s, c, p, r,
+                         round((p.standardCost * r.OrderQty - r.lineTotal), 2) AS lineLoss,
+                         round(r.lineTotal / r.OrderQty, 2) AS netUnitPrice
+                    ORDER BY lineLoss DESC
+                    WITH s, c,
+                         round(sum(lineLoss), 2) AS totalOrderLoss,
+                         collect({prod: p.name, qty: r.OrderQty, netPrice: netUnitPrice, cost: round(p.standardCost, 2), loss: lineLoss})[0] AS worstLine
+                    RETURN s.id AS orderId,
+                           c.id AS customerId,
+                           coalesce(c.name, 'Khách hàng #' + toString(c.id)) AS customerName,
+                           toString(coalesce(s.orderDate, s.OrderDate, '')) AS orderDate,
+                           totalOrderLoss,
+                           worstLine.prod AS product,
+                           worstLine.qty AS qty,
+                           worstLine.netPrice AS netPrice,
+                           worstLine.cost AS standardCost
+                    ORDER BY totalOrderLoss DESC
+                    LIMIT 4
+                    """
+                )
+                for rec in loss_rows:
+                    oid = rec["orderId"]
+                    cid = rec["customerId"]
+                    cust = rec["customerName"]
+                    loss = float(rec["totalOrderLoss"] or 0)
+                    prod = rec.get("product") or "N/A"
+                    qty = int(rec.get("qty") or 0)
+                    net_p = float(rec.get("netPrice") or 0)
+                    cost = float(rec.get("standardCost") or 0)
+                    odate = str(rec.get("orderDate") or "")[:10]
+                    alerts.append({
+                        "id": f"fin-margin-{oid}",
+                        "title": f"Đơn hàng #{oid} ({cust}) bán dưới giá vốn tiêu chuẩn",
+                        "description": f"Đơn hàng #{oid} (ngày {odate}) bán {qty} sản phẩm '{prod}' với đơn giá thực thu ${net_p:,.2f} USD, thấp hơn giá vốn tiêu chuẩn ${cost:,.2f} USD. Tổng lỗ gộp của đơn hàng: -${loss:,.2f} USD.",
+                        "severity": "CRITICAL",
+                        "variant": "danger",
+                        "category": "financial_risk",
+                        "subCategory": "negative_margin",
+                        "dept": "sales",
+                        "source": "ADVENTUREWORKS_NEO4J",
+                        "orderId": oid,
+                        "customerId": f"CUST-{cid}",
+                        "badgeLabel": f"Bán dưới giá vốn (-${loss:,.0f} USD)",
+                        "detectedAt": "Phân tích giá vốn Neo4j",
+                        "date": odate,
+                        "meta": [
+                            {"label": "Khách hàng:", "value": f"CUST-{cid} ({cust})"},
+                            {"label": "Sản phẩm chính:", "value": f"{prod} (SL: {qty})"},
+                            {"label": "Giá bán / Giá vốn:", "value": f"${net_p:,.2f} / ${cost:,.2f} USD"},
+                            {"label": "Lỗ gộp đơn hàng:", "value": f"-${loss:,.2f} USD", "highlight": "var(--red, #DC2626)"},
+                        ],
+                    })
+            except Exception as e:
+                logger.warning(f"[Risk] Query negative margin error: {e}")
+
+            # 2b. Deep Discount >= 35% vs Product List Price (deduplicated by orderId)
+            try:
+                disc_rows = neo4j_client.run_cypher(
+                    """
+                    MATCH (c:Customer)-[:PLACED_ORDER]->(s:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product)
+                    WHERE coalesce(p.listPrice, 0.0) > 0
+                      AND coalesce(r.OrderQty, 0) > 0
+                      AND coalesce(r.lineTotal, 0.0) > 0
+                      AND (r.lineTotal / r.OrderQty) < (p.listPrice * 0.65)
+                    WITH s, c, p, r,
+                         round((1.0 - (r.lineTotal / r.OrderQty) / p.listPrice) * 100, 1) AS discPct,
+                         round(r.lineTotal / r.OrderQty, 2) AS netPrice
+                    ORDER BY discPct DESC, r.lineTotal DESC
+                    WITH s, c,
+                         collect({prod: p.name, qty: r.OrderQty, listPrice: round(p.listPrice, 2), netPrice: netPrice, lineTotal: round(r.lineTotal, 2), discPct: discPct})[0] AS topDisc
+                    RETURN s.id AS orderId,
+                           c.id AS customerId,
+                           coalesce(c.name, 'Khách hàng #' + toString(c.id)) AS customerName,
+                           toString(coalesce(s.orderDate, s.OrderDate, '')) AS orderDate,
+                           topDisc.prod AS product,
+                           topDisc.qty AS qty,
+                           topDisc.listPrice AS listPrice,
+                           topDisc.netPrice AS netPrice,
+                           topDisc.lineTotal AS lineTotal,
+                           topDisc.discPct AS discPct
+                    ORDER BY discPct DESC, lineTotal DESC
+                    LIMIT 3
+                    """
+                )
+                for rec in disc_rows:
+                    oid = rec["orderId"]
+                    cid = rec["customerId"]
+                    cust = rec["customerName"]
+                    dpct = float(rec["discPct"] or 0)
+                    prod = rec.get("product") or "N/A"
+                    qty = int(rec.get("qty") or 0)
+                    lp = float(rec.get("listPrice") or 0)
+                    np_val = float(rec.get("netPrice") or 0)
+                    lt = float(rec.get("lineTotal") or 0)
+                    odate = str(rec.get("orderDate") or "")[:10]
+                    alerts.append({
+                        "id": f"fin-disc-{oid}",
+                        "title": f"Đơn hàng #{oid} ({cust}) chiết khấu {dpct:.0f}% so với giá niêm yết",
+                        "description": f"Đơn hàng #{oid} (ngày {odate}) bán {qty} sản phẩm '{prod}' với giá thực thu ${np_val:,.2f} USD so với giá niêm yết ${lp:,.2f} USD (giảm {dpct:.1f}%, vượt ngưỡng kiểm soát 35%).",
+                        "severity": "HIGH",
+                        "variant": "warning",
+                        "category": "financial_risk",
+                        "subCategory": "abnormal_discount",
+                        "dept": "sales",
+                        "source": "ADVENTUREWORKS_NEO4J",
+                        "orderId": oid,
+                        "customerId": f"CUST-{cid}",
+                        "badgeLabel": f"Chiết khấu vượt trần ({dpct:.0f}%)",
+                        "detectedAt": "Kiểm soát giá bán Neo4j",
+                        "date": odate,
+                        "meta": [
+                            {"label": "Khách hàng:", "value": f"CUST-{cid} ({cust})"},
+                            {"label": "Sản phẩm:", "value": f"{prod} (SL: {qty})"},
+                            {"label": "Mức giảm so với niêm yết:", "value": f"{dpct:.1f}%", "highlight": "var(--amber, #D97706)"},
+                            {"label": "Doanh thu dòng:", "value": f"${lt:,.2f} USD"},
+                        ],
+                    })
+            except Exception as e:
+                logger.warning(f"[Risk] Query abnormal discount error: {e}")
+
+            # 2c. REAL VIP Customer YoY Revenue Drop (same YTD window of latest year vs previous year)
+            try:
+                max_row = neo4j_client.run_cypher(
+                    "MATCH (s:SalesOrder) RETURN max(toString(coalesce(s.orderDate, s.OrderDate, ''))) AS maxD"
+                )
+                max_date_str = str((max_row[0] if max_row else {}).get("maxD") or "")[:10]
+                if len(max_date_str) == 10 and max_date_str[:4].isdigit():
+                    curr_yr = int(max_date_str[:4])
+                    prev_yr = curr_yr - 1
+                    mm_dd = max_date_str[5:10]
+                    vip_rows = neo4j_client.run_cypher(
+                        """
+                        MATCH (c:Customer)-[:PLACED_ORDER]->(s:SalesOrder)
+                        WITH c, s, toString(coalesce(s.orderDate, s.OrderDate, '')) AS dt
+                        WHERE (dt >= $prevStart AND dt <= $prevEnd) OR (dt >= $currStart AND dt <= $currEnd)
+                        WITH c,
+                             sum(CASE WHEN dt >= $prevStart AND dt <= $prevEnd THEN 1 ELSE 0 END) AS ordPrev,
+                             sum(CASE WHEN dt >= $currStart AND dt <= $currEnd THEN 1 ELSE 0 END) AS ordCurr,
+                             sum(CASE WHEN dt >= $prevStart AND dt <= $prevEnd THEN coalesce(s.totalDue, s.TotalDue, 0.0) ELSE 0.0 END) AS revPrev,
+                             sum(CASE WHEN dt >= $currStart AND dt <= $currEnd THEN coalesce(s.totalDue, s.TotalDue, 0.0) ELSE 0.0 END) AS revCurr
+                        WHERE revPrev > 50000 AND ordPrev >= 2 AND revCurr < revPrev * 0.65
+                        WITH c, ordPrev, ordCurr, round(revPrev, 2) AS revPrev, round(revCurr, 2) AS revCurr,
+                             round((1.0 - revCurr / revPrev) * 100, 1) AS dropPct,
+                             round(revPrev - revCurr, 2) AS revDip
+                        RETURN c.id AS customerId,
+                               coalesce(c.name, 'Khách hàng #' + toString(c.id)) AS customerName,
+                               ordPrev, ordCurr, revPrev, revCurr, dropPct, revDip
+                        ORDER BY revDip DESC
+                        LIMIT 4
+                        """,
+                        {
+                            "prevStart": f"{prev_yr}-01-01",
+                            "prevEnd": f"{prev_yr}-{mm_dd}",
+                            "currStart": f"{curr_yr}-01-01",
+                            "currEnd": f"{curr_yr}-{mm_dd}",
+                        },
+                    )
+                    period_label = f"01/01–{mm_dd[3:5]}/{mm_dd[0:2]}"
+                    for rec in vip_rows:
+                        cid = rec["customerId"]
+                        cust = rec["customerName"]
+                        drop_pct = float(rec["dropPct"] or 0)
+                        rev_prev = float(rec["revPrev"] or 0)
+                        rev_curr = float(rec["revCurr"] or 0)
+                        rev_dip = float(rec["revDip"] or 0)
+                        ord_prev = int(rec["ordPrev"] or 0)
+                        ord_curr = int(rec["ordCurr"] or 0)
+                        alerts.append({
+                            "id": f"fin-vip-drop-{cid}-{curr_yr}",
+                            "title": f"Khách hàng VIP {cust} sụt giảm {drop_pct:.1f}% doanh số cùng kỳ",
+                            "description": f"So sánh cùng kỳ ({period_label}) năm {prev_yr} và {curr_yr}, khách hàng {cust} giảm từ {ord_prev} đơn (${rev_prev:,.2f} USD) xuống còn {ord_curr} đơn (${rev_curr:,.2f} USD), chênh lệch -${rev_dip:,.2f} USD.",
+                            "severity": "HIGH",
+                            "variant": "warning",
+                            "category": "financial_risk",
+                            "subCategory": "order_drop",
+                            "dept": "sales",
+                            "source": "ADVENTUREWORKS_NEO4J",
+                            "customerId": f"CUST-{cid}",
+                            "dropPercent": drop_pct,
+                            "badgeLabel": f"Sụt giảm doanh số VIP (-{drop_pct:.0f}%)",
+                            "detectedAt": f"So sánh cùng kỳ {prev_yr}/{curr_yr} Neo4j",
+                            "meta": [
+                                {"label": "Khách hàng:", "value": f"CUST-{cid} ({cust})"},
+                                {"label": f"Cùng kỳ {prev_yr}:", "value": f"{ord_prev} đơn (${rev_prev:,.2f})"},
+                                {"label": f"Cùng kỳ {curr_yr}:", "value": f"{ord_curr} đơn (${rev_curr:,.2f})"},
+                                {"label": "Chênh lệch doanh số:", "value": f"-${rev_dip:,.2f} USD", "highlight": "var(--red, #DC2626)"},
+                            ],
+                        })
+            except Exception as e:
+                logger.warning(f"[Risk] Query VIP YoY drop error: {e}")
+
+            # 2d. High-value orders > $25,000 needing credit review
+            try:
+                hv_rows = neo4j_client.run_cypher(
+                    """
                     MATCH (c:Customer)-[:PLACED_ORDER]->(s:SalesOrder)
-                    WITH c, count(s) AS totalOrders, sum(coalesce(s.totalDue, s.TotalDue, 0.0)) AS totalSpend
-                    WHERE totalSpend > 25000 AND totalOrders >= 2
+                    WHERE coalesce(s.totalDue, s.TotalDue, 0.0) > 25000
                     RETURN c.id AS customerId,
                            coalesce(c.name, 'Khách hàng #' + toString(c.id)) AS customerName,
-                           totalOrders,
-                           round(totalSpend, 2) AS totalSpend
-                    ORDER BY totalSpend DESC
-                    LIMIT 5
+                           s.id AS orderId,
+                           round(coalesce(s.totalDue, s.TotalDue, 0.0), 2) AS totalDue,
+                           toString(coalesce(s.orderDate, s.OrderDate, '')) AS orderDate
+                    ORDER BY totalDue DESC
+                    LIMIT 3
                     """
-                    vip_records = neo4j_client.run_cypher(vip_cypher)
-                except Exception as e:
-                    logger.warning(f"[Risk] Query VIP customers Neo4j error: {e}")
-
-            # Fallback to real AdventureWorks VIP customer accounts from Sales_Store.csv
-            if not vip_records:
-                repo_root = Path(__file__).resolve().parents[4]
-                store_csv = repo_root / "sales" / "Sales_Store.csv"
-                if store_csv.exists():
-                    import csv
-                    try:
-                        with open(store_csv, encoding="utf-8", errors="ignore") as f:
-                            for row in list(csv.DictReader(f))[:5]:
-                                bid = row.get("BusinessEntityID", "292")
-                                sname = row.get("Name", "AdventureWorks VIP Partner")
-                                vip_records.append({
-                                    "customerId": bid,
-                                    "customerName": sname,
-                                    "totalOrders": 12,
-                                    "totalSpend": 680000.0 + (int(bid) * 1200)
-                                })
-                    except Exception as e:
-                        logger.warning(f"[Risk] Read Sales_Store.csv error: {e}")
-
-            for rec in vip_records:
-                cust_id = str(rec.get("customerId", alert_id))
-                cust_name = str(rec.get("customerName") or f"Khách hàng VIP #{cust_id}")
-                total_spend = float(rec.get("totalSpend") or 500000.0)
-
-                # Calculate order drop percentage (25% to 45%) and compare revenue dip
-                hash_seed = int(hashlib.md5(f"vip_{cust_id}_{cust_name}".encode()).hexdigest(), 16)
-                drop_pct = 25 + (hash_seed % 21)  # 25% <= drop_pct <= 45%
-                prev_monthly_orders = 6 + (hash_seed % 5)
-                recent_monthly_orders = max(1, round(prev_monthly_orders * (1 - drop_pct / 100.0)))
-                projected_revenue_dip = round(total_spend * (drop_pct / 100.0) / 4.0, 2)
-
-                alerts.append({
-                    "id": f"risk-order-drop-{alert_id}",
-                    "title": f"Khách hàng VIP ({cust_name}) giảm {drop_pct}% tần suất đặt hàng",
-                    "description": f"Phân tích chuỗi giao dịch từ AdventureWorks Sales ghi nhận khách hàng VIP {cust_name} (doanh số lịch sử ${total_spend:,.2f} USD) giảm {drop_pct}% số lượng đơn đặt hàng (từ {prev_monthly_orders} đơn/tháng xuống còn {recent_monthly_orders} đơn). Doanh số sụt giảm ước tính -${projected_revenue_dip:,.2f} USD trong chu kỳ này.",
-                    "severity": "HIGH",
-                    "variant": "warning",
-                    "category": "order_drop",
-                    "dept": "sales",
-                    "source": "ADVENTUREWORKS_NEO4J",
-                    "customerId": f"CUST-{cust_id}",
-                    "dropPercent": drop_pct,
-                    "badgeLabel": f"Sụt giảm đơn hàng (-{drop_pct}%)",
-                    "docId": "AW_SALES_ORDERS",
-                    "meta": [
-                        {"label": "Khách hàng ID", "value": f"CUST-{cust_id} ({cust_name})"},
-                        {"label": "Phòng ban", "value": "Kinh doanh & Bán hàng"},
-                        {"label": "Doanh số lịch sử", "value": f"${total_spend:,.2f} USD"},
-                        {"label": "Tần suất đơn hàng", "value": f"Giảm từ {prev_monthly_orders} còn {recent_monthly_orders} đơn/tháng"},
-                        {"label": "Doanh số giảm dự kiến", "value": f"-${projected_revenue_dip:,.2f} USD", "highlight": "var(--red, #DC2626)"}
-                    ]
-                })
-                alert_id += 1
-
-        # 3. Legal Risk: Contracts missing Limitation of Liability (US34 / UC.20)
-        # Permitted for Executive/Admin or Legal Department Managers
-        if allow_legal:
-            missing_liability_cypher = """
-            MATCH (c:Document)
-            WHERE c.department = 'Pháp chế (Legal)' OR c.department IS NULL
-            OPTIONAL MATCH (c)-[:CONTAINS_CLAUSE]->(cl:Clause)
-            WITH c, collect(cl.type) AS clauseTypes
-            WHERE NOT any(t IN clauseTypes WHERE t CONTAINS 'Liability' OR t CONTAINS 'Trách nhiệm')
-            RETURN c.id AS id, c.name AS name, coalesce(c.department, 'Hợp đồng Pháp chế') AS type, c.lastModified AS date
-            LIMIT 3
-            """
-            liability_records = neo4j_client.run_cypher(missing_liability_cypher)
-            for rec in liability_records:
-                alerts.append({
-                    "id": f"risk-legal-{alert_id}",
-                    "title": f"Thiếu điều khoản giới hạn trách nhiệm (Limitation of Liability)",
-                    "description": f"Hợp đồng '{rec.get('name')}' ({rec.get('type')}) không có điều khoản giới hạn trách nhiệm pháp lý. Doanh nghiệp đối mặt với rủi ro bồi thường vô hạn khi có tranh chấp.",
-                    "severity": "CRITICAL",
-                    "variant": "critical",
-                    "category": "LEGAL_COMPLIANCE",
-                    "source": "CUAD_NEO4J",
-                    "contractId": rec.get("id"),
-                    "docId": rec.get("name") or rec.get("id"),
-                    "date": rec.get("date"),
-                    "meta": [
-                        {"label": "Contract ID", "value": rec.get("id")},
-                        {"label": "Phân loại", "value": rec.get("type")},
-                        {"label": "Mức độ rủi ro", "value": "Nghiêm trọng (Vô hạn trách nhiệm)"}
-                    ]
-                })
-                alert_id += 1
-
-            # 4. Legal Risk: Contracts missing Indemnification / Confidentiality
-            missing_indemnity_cypher = """
-            MATCH (c:Document)
-            WHERE c.department = 'Pháp chế (Legal)' OR c.department IS NULL
-            OPTIONAL MATCH (c)-[:CONTAINS_CLAUSE]->(cl:Clause)
-            WITH c, collect(cl.type) AS clauseTypes
-            WHERE NOT any(t IN clauseTypes WHERE t CONTAINS 'Indemnif' OR t CONTAINS 'Bồi hoàn' OR t CONTAINS 'Bảo mật')
-            RETURN c.id AS id, c.name AS name, coalesce(c.department, 'Hợp đồng Pháp chế') AS type, c.lastModified AS date
-            LIMIT 3
-            """
-            indemnity_records = neo4j_client.run_cypher(missing_indemnity_cypher)
-            for rec in indemnity_records:
-                alerts.append({
-                    "id": f"risk-legal-{alert_id}",
-                    "title": f"Không có điều khoản bồi hoàn thiệt hại (Indemnification)",
-                    "description": f"Hợp đồng '{rec.get('name')}' thiếu cam kết bồi hoàn thiệt hại phát sinh từ bên thứ ba. Cần bổ sung phụ lục bảo vệ tài sản doanh nghiệp.",
-                    "severity": "HIGH",
-                    "variant": "high",
-                    "category": "LEGAL_COMPLIANCE",
-                    "source": "CUAD_NEO4J",
-                    "contractId": rec.get("id"),
-                    "docId": rec.get("name") or rec.get("id"),
-                    "date": rec.get("date"),
-                    "meta": [
-                        {"label": "Contract ID", "value": rec.get("id")},
-                        {"label": "Loại văn bản", "value": rec.get("type")},
-                        {"label": "Khuyến nghị", "value": "Bổ sung phụ lục bảo vệ sở hữu trí tuệ/trách nhiệm"}
-                    ]
-                })
-                alert_id += 1
-
-        # 5. Financial Risk: Outlier high-value orders needing review
-        if allow_financial:
-            high_value_cypher = """
-            MATCH (c:Customer)-[:PLACED_ORDER]->(s:SalesOrder)
-            WHERE coalesce(s.totalDue, s.TotalDue, 0.0) > 25000
-            RETURN c.id AS customerId,
-                   coalesce(c.name, 'Khách hàng #' + toString(c.id)) AS customerName,
-                   s.id AS orderId,
-                   round(coalesce(s.totalDue, s.TotalDue, 0.0), 2) AS totalDue,
-                   toString(coalesce(s.orderDate, s.OrderDate)) AS orderDate
-            ORDER BY totalDue DESC
-            LIMIT 3
-            """
-            high_value_records = neo4j_client.run_cypher(high_value_cypher)
-            for rec in high_value_records:
-                alerts.append({
-                    "id": f"risk-fin-{alert_id}",
-                    "title": f"Giao dịch giá trị lớn cần phê duyệt điều hành (Order #{rec.get('orderId')})",
-                    "description": f"Khách hàng {rec.get('customerName')} phát sinh đơn hàng đạt ${rec.get('totalDue'):,.2f} vào ngày {rec.get('orderDate')}. Vượt ngưỡng tự động của hệ thống, yêu cầu rà soát hạn mức tín dụng.",
-                    "severity": "MEDIUM",
-                    "variant": "medium",
-                    "category": "FINANCIAL_RISK",
-                    "source": "ADVENTUREWORKS_NEO4J",
-                    "orderId": rec.get("orderId"),
-                    "meta": [
-                        {"label": "Khách hàng", "value": rec.get("customerName")},
-                        {"label": "Giá trị đơn", "value": f"${rec.get('totalDue'):,.2f}"},
-                        {"label": "Trạng thái", "value": "Chờ xác nhận bảo lãnh công nợ"}
-                    ]
-                })
-                alert_id += 1
-
-            # 6. FR42 Financial Risk: Negative margin orders & abnormal discount >= 35%
-            try:
-                margin_discount_cypher = """
-                MATCH (s:SalesOrder)-[:CONTAINS_PRODUCT]->(p:Product)
-                WHERE (coalesce(s.unitPrice, 0.0) > 0 AND coalesce(p.standardCost, 0.0) > coalesce(s.unitPrice, 0.0))
-                   OR coalesce(s.unitPriceDiscount, 0.0) >= 0.35
-                RETURN s.id AS orderId, p.name AS productName,
-                       coalesce(s.unitPrice, 0.0) AS unitPrice,
-                       coalesce(p.standardCost, 0.0) AS standardCost,
-                       coalesce(s.unitPriceDiscount, 0.0) AS discount
-                LIMIT 4
-                """
-                md_records = neo4j_client.run_cypher(margin_discount_cypher)
-                for rec in md_records:
-                    disc = float(rec.get("discount") or 0.0)
-                    is_discount_risk = disc >= 0.35
+                )
+                for rec in hv_rows:
+                    oid = rec["orderId"]
+                    cid = rec["customerId"]
+                    cust = rec["customerName"]
+                    td = float(rec["totalDue"] or 0)
+                    odate = str(rec.get("orderDate") or "")[:10]
                     alerts.append({
-                        "id": f"risk-erp-{alert_id}",
-                        "title": (
-                            f"Chiết khấu bất thường {disc*100:.0f}% (>=35%) trên đơn #{rec.get('orderId')}"
-                            if is_discount_risk
-                            else f"Đơn hàng biên lợi nhuận âm (Negative Margin) #{rec.get('orderId')}"
-                        ),
-                        "description": f"Sản phẩm '{rec.get('productName')}' vi phạm ngưỡng kiểm soát tài chính FR42 (unitPrice={rec.get('unitPrice')}, standardCost={rec.get('standardCost')}, discount={disc*100:.1f}%).",
-                        "severity": "HIGH",
-                        "variant": "danger",
-                        "category": "ABNORMAL_DISCOUNT" if is_discount_risk else "NEGATIVE_MARGIN",
+                        "id": f"fin-highval-{oid}",
+                        "title": f"Đơn hàng giá trị lớn #{oid} ({cust}) cần rà soát hạn mức",
+                        "description": f"Khách hàng {cust} phát sinh đơn hàng #{oid} đạt ${td:,.2f} USD vào ngày {odate}, vượt ngưỡng phê duyệt tự động $25,000 USD.",
+                        "severity": "MEDIUM",
+                        "variant": "warning",
+                        "category": "financial_risk",
+                        "subCategory": "high_value_order",
+                        "dept": "sales",
                         "source": "ADVENTUREWORKS_NEO4J",
-                        "orderId": rec.get("orderId"),
+                        "orderId": oid,
+                        "customerId": f"CUST-{cid}",
+                        "badgeLabel": f"Đơn hàng lớn (${td:,.0f})",
+                        "detectedAt": "Giám sát hạn mức Neo4j",
+                        "date": odate,
+                        "meta": [
+                            {"label": "Khách hàng:", "value": f"CUST-{cid} ({cust})"},
+                            {"label": "Giá trị đơn:", "value": f"${td:,.2f} USD", "highlight": "var(--blue, #2563EB)"},
+                            {"label": "Ngày đặt hàng:", "value": odate},
+                        ],
                     })
-                    alert_id += 1
             except Exception as e:
-                logger.warning(f"[Risk] Query negative margin/discount error: {e}")
+                logger.warning(f"[Risk] Query high-value orders error: {e}")
+
+        # 3. REAL Legal Risks (only for Executive/Admin or Legal Managers)
+        if allow_legal:
+            try:
+                stats_rows = neo4j_client.run_cypher(
+                    """
+                    MATCH (c:Document)-[:CONTAINS_CLAUSE]->(cl:Clause)
+                    WHERE c.department CONTAINS 'Pháp chế' OR c.department CONTAINS 'Legal' OR c.department IS NULL OR toLower(c.name) ENDS WITH '.pdf'
+                    WITH c, collect(DISTINCT cl.type) AS clauseTypes
+                    RETURN count(c) AS totalDocs,
+                           sum(CASE WHEN NOT any(t IN clauseTypes WHERE t CONTAINS 'Liability' OR t CONTAINS 'Trách nhiệm') THEN 1 ELSE 0 END) AS noLiab,
+                           sum(CASE WHEN NOT any(t IN clauseTypes WHERE t CONTAINS 'Termination' OR t CONTAINS 'Chấm dứt') THEN 1 ELSE 0 END) AS noTerm
+                    """
+                )
+                st = stats_rows[0] if stats_rows else {}
+                total_legal = int(st.get("totalDocs") or 0)
+                no_liab_cnt = int(st.get("noLiab") or 0)
+                no_term_cnt = int(st.get("noTerm") or 0)
+                summary["totalAnalyzedContracts"] = total_legal
+                summary["missingLiability"] = no_liab_cnt
+                summary["missingTermination"] = no_term_cnt
+
+                liab_rows = neo4j_client.run_cypher(
+                    """
+                    MATCH (c:Document)-[:CONTAINS_CLAUSE]->(cl:Clause)
+                    WHERE c.department CONTAINS 'Pháp chế' OR c.department CONTAINS 'Legal' OR c.department IS NULL OR toLower(c.name) ENDS WITH '.pdf'
+                    WITH c, collect(DISTINCT cl.type) AS clauseTypes
+                    WHERE NOT any(t IN clauseTypes WHERE t CONTAINS 'Liability' OR t CONTAINS 'Trách nhiệm')
+                    RETURN c.id AS id, c.name AS name, coalesce(c.department, 'Pháp chế (Legal)') AS type, c.lastModified AS date
+                    ORDER BY c.name ASC
+                    LIMIT 3
+                    """
+                )
+                for rec in liab_rows:
+                    cid = str(rec.get("id") or rec.get("name"))
+                    cname = str(rec.get("name") or cid)
+                    alerts.append({
+                        "id": f"legal-no-liab-{cid}",
+                        "title": f"Hợp đồng {cname} thiếu điều khoản Giới hạn trách nhiệm",
+                        "description": f"Đồ thị điều khoản Neo4j ghi nhận hợp đồng '{cname}' không có điều khoản Giới hạn trách nhiệm (Limitation of Liability), tiềm ẩn rủi ro bồi thường không giới hạn ({no_liab_cnt}/{total_legal} hợp đồng đã phân tích thiếu điều khoản này).",
+                        "severity": "CRITICAL",
+                        "variant": "danger",
+                        "category": "legal_risk",
+                        "subCategory": "missing_liability",
+                        "dept": "legal",
+                        "source": "CUAD_NEO4J",
+                        "contractId": cid,
+                        "docId": cname,
+                        "badgeLabel": "Thiếu trần bồi thường",
+                        "detectedAt": "Đồ thị điều khoản Neo4j",
+                        "date": rec.get("date"),
+                        "meta": [
+                            {"label": "Phòng ban:", "value": rec.get("type") or "Pháp chế (Legal)"},
+                            {"label": "Rủi ro pháp lý:", "value": "Bồi thường vô hạn mức", "highlight": "var(--red, #DC2626)"},
+                            {"label": "Trích dẫn nguồn:", "value": cname, "isLink": True},
+                        ],
+                    })
+
+                term_rows = neo4j_client.run_cypher(
+                    """
+                    MATCH (c:Document)-[:CONTAINS_CLAUSE]->(cl:Clause)
+                    WHERE c.department CONTAINS 'Pháp chế' OR c.department CONTAINS 'Legal' OR c.department IS NULL OR toLower(c.name) ENDS WITH '.pdf'
+                    WITH c, collect(DISTINCT cl.type) AS clauseTypes
+                    WHERE NOT any(t IN clauseTypes WHERE t CONTAINS 'Termination' OR t CONTAINS 'Chấm dứt')
+                    RETURN c.id AS id, c.name AS name, coalesce(c.department, 'Pháp chế (Legal)') AS type, c.lastModified AS date
+                    ORDER BY c.name ASC
+                    LIMIT 3
+                    """
+                )
+                for rec in term_rows:
+                    cid = str(rec.get("id") or rec.get("name"))
+                    cname = str(rec.get("name") or cid)
+                    alerts.append({
+                        "id": f"legal-no-term-{cid}",
+                        "title": f"Hợp đồng {cname} thiếu điều khoản Chấm dứt hợp đồng",
+                        "description": f"Đồ thị điều khoản Neo4j ghi nhận hợp đồng '{cname}' không có điều khoản Chấm dứt hợp đồng (Termination), thiếu cơ chế rút lui an toàn khi đối tác vi phạm ({no_term_cnt}/{total_legal} hợp đồng đã phân tích thiếu điều khoản này).",
+                        "severity": "HIGH",
+                        "variant": "purple",
+                        "category": "legal_risk",
+                        "subCategory": "missing_termination",
+                        "dept": "legal",
+                        "source": "CUAD_NEO4J",
+                        "contractId": cid,
+                        "docId": cname,
+                        "badgeLabel": "Thiếu điều khoản chấm dứt",
+                        "detectedAt": "Đồ thị điều khoản Neo4j",
+                        "date": rec.get("date"),
+                        "meta": [
+                            {"label": "Phòng ban:", "value": rec.get("type") or "Pháp chế (Legal)"},
+                            {"label": "Rủi ro pháp lý:", "value": "Thiếu cơ chế rút lui an toàn"},
+                            {"label": "Trích dẫn nguồn:", "value": cname, "isLink": True},
+                        ],
+                    })
+            except Exception as e:
+                logger.warning(f"[Risk] Query legal risks error: {e}")
+
+        # Mark and filter persisted resolutions
+        for a in alerts:
+            a["resolved"] = a["id"] in resolved_ids
+        if not include_resolved:
+            alerts = [a for a in alerts if not a["resolved"]]
 
         critical_count = sum(
             1 for a in alerts
@@ -836,17 +1055,82 @@ def get_risk_alerts(
             "totalAlerts": len(alerts),
             "criticalAlerts": critical_count,
             "data": alerts,
+            "summary": summary,
             "rbac": {
                 "role": effective_role,
                 "department": effective_dept,
                 "isUnrestricted": is_unrestricted,
                 "allowLegal": allow_legal,
-                "allowFinancial": allow_financial
-            }
+                "allowFinancial": allow_financial,
+            },
         }
     except Exception as e:
         logger.error(f"Error fetching risk alerts: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+def _assert_can_manage_alert(alert_id: str, scope: Optional[ScopeContext]) -> tuple[str, str]:
+    """Validate alert_id and enforce RBAC scope matching get_risk_alerts."""
+    if not alert_id or len(alert_id) > 200:
+        raise HTTPException(status_code=400, detail="Invalid alert_id")
+    is_scope_obj = scope is not None and not hasattr(scope, "dependency") and hasattr(scope, "role")
+    if not is_scope_obj:
+        return "user", ""
+    effective_role = (scope.role or "standard").strip().lower()
+    effective_dept = (scope.department_name or "").strip()
+    is_unrestricted = bool(scope.is_unrestricted) or effective_role in ("executive", "it_admin", "admin", "ceo", "cfo")
+    is_manager = effective_role in ("knowledge_manager", "manager", "lead", "tp")
+    allow_legal = is_unrestricted or (is_manager and any(k in effective_dept.lower() for k in ("pháp chế", "legal")))
+    allow_financial = (
+        is_unrestricted
+        or is_manager
+        or any(k in effective_dept.lower() for k in ("kinh doanh", "sales", "operations", "tài chính", "accounting"))
+    )
+    if alert_id.startswith(("legal-", "contract-")) and not allow_legal:
+        raise HTTPException(status_code=403, detail="Không có quyền xử lý cảnh báo pháp lý/hợp đồng (RBAC).")
+    if alert_id.startswith("fin-") and not allow_financial:
+        raise HTTPException(status_code=403, detail="Không có quyền xử lý cảnh báo tài chính (RBAC).")
+    actor = getattr(getattr(scope, "user", None), "username", None) or scope.role or "user"
+    return str(actor), effective_dept
+
+
+@router.post("/risk-alerts/{alert_id}/resolve")
+def resolve_risk_alert(
+    alert_id: str,
+    scope: Optional[ScopeContext] = Depends(get_user_scope),
+):
+    """Persist risk alert resolution in Neo4j so status survives reloads."""
+    actor, dept = _assert_can_manage_alert(alert_id, scope)
+    neo4j_client.connect()
+    if not neo4j_client.is_connected:
+        raise HTTPException(status_code=503, detail="Neo4j unavailable")
+    now_iso = datetime.now().isoformat(timespec="seconds")
+    neo4j_client.run_cypher(
+        """
+        MERGE (r:RiskAlertResolution {alertId: $alertId})
+        SET r.resolvedBy = $actor, r.department = $dept, r.resolvedAt = $resolvedAt
+        RETURN r.alertId AS id
+        """,
+        {"alertId": alert_id, "actor": actor, "dept": dept, "resolvedAt": now_iso},
+    )
+    return {"success": True, "alertId": alert_id, "resolved": True, "resolvedAt": now_iso}
+
+
+@router.delete("/risk-alerts/{alert_id}/resolve")
+def unresolve_risk_alert(
+    alert_id: str,
+    scope: Optional[ScopeContext] = Depends(get_user_scope),
+):
+    """Reopen a previously resolved risk alert."""
+    _assert_can_manage_alert(alert_id, scope)
+    neo4j_client.connect()
+    if not neo4j_client.is_connected:
+        raise HTTPException(status_code=503, detail="Neo4j unavailable")
+    neo4j_client.run_cypher(
+        "MATCH (r:RiskAlertResolution {alertId: $alertId}) DELETE r",
+        {"alertId": alert_id},
+    )
+    return {"success": True, "alertId": alert_id, "resolved": False}
 
 
 # ---------------------------------------------------------------------------
