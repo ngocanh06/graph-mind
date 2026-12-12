@@ -2230,7 +2230,7 @@ export default function CopilotView({
                 }}>
                   <button
                     type="button"
-                    onClick={() => fillPrompt(isVi ? "Đánh giá tỷ lệ tuân thủ điều khoản pháp lý và danh sách hợp đồng thiếu điều khoản bảo vệ quan trọng" : "Evaluate legal compliance rate and identify contracts lacking crucial protective clauses")}
+                    onClick={() => fillPrompt(isVi ? "Tỷ lệ tuân thủ điều khoản pháp lý hiện tại là bao nhiêu?" : "What is the current legal clause compliance rate?")}
                     style={{
                       padding: "16px",
                       borderRadius: "14px",
@@ -2272,7 +2272,7 @@ export default function CopilotView({
 
                   <button
                     type="button"
-                    onClick={() => fillPrompt(isVi ? "Khách hàng nào có doanh thu cao nhất và phân tích cơ cấu giao dịch?" : "Which customer generated the highest revenue and breakdown their transaction structure?")}
+                    onClick={() => fillPrompt(isVi ? "Top 5 khách hàng có doanh thu cao nhất" : "Top 5 customers by highest revenue")}
                     style={{
                       padding: "16px",
                       borderRadius: "14px",
@@ -2356,7 +2356,7 @@ export default function CopilotView({
 
                   <button
                     type="button"
-                    onClick={() => fillPrompt(isVi ? "Phân tích xu hướng doanh thu và cơ cấu tăng trưởng giao dịch gần đây" : "Analyze revenue trends and recent transaction growth")}
+                    onClick={() => fillPrompt(isVi ? "Doanh thu theo từng năm" : "Annual revenue by year")}
                     style={{
                       padding: "16px",
                       borderRadius: "14px",
@@ -2737,7 +2737,7 @@ export default function CopilotView({
                 <span style={{ fontSize: 11, color: "var(--text-4)", fontWeight: 600 }}>{isVi ? "Gợi ý nhanh:" : "Quick prompts:"}</span>
                 <button
                   type="button"
-                  onClick={() => fillPrompt(isVi ? "Đánh giá tỷ lệ tuân thủ điều khoản pháp lý và danh sách hợp đồng thiếu điều khoản bảo vệ quan trọng" : "Evaluate legal compliance rate and identify contracts lacking crucial protective clauses")}
+                  onClick={() => fillPrompt(isVi ? "Tỷ lệ tuân thủ điều khoản pháp lý hiện tại là bao nhiêu?" : "What is the current legal clause compliance rate?")}
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
@@ -2758,7 +2758,7 @@ export default function CopilotView({
                 </button>
                 <button
                   type="button"
-                  onClick={() => fillPrompt(isVi ? "Khách hàng nào có doanh thu cao nhất và phân tích cơ cấu giao dịch?" : "Which customer generated the highest revenue and breakdown their transaction structure?")}
+                  onClick={() => fillPrompt(isVi ? "Top 5 khách hàng có doanh thu cao nhất" : "Top 5 customers by highest revenue")}
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
@@ -2779,7 +2779,7 @@ export default function CopilotView({
                 </button>
                 <button
                   type="button"
-                  onClick={() => fillPrompt(isVi ? "Phân tích xu hướng doanh thu và cơ cấu tăng trưởng giao dịch gần đây" : "Analyze revenue trends and recent transaction growth")}
+                  onClick={() => fillPrompt(isVi ? "Doanh thu theo từng năm" : "Annual revenue by year")}
                   style={{
                     display: "inline-flex",
                     alignItems: "center",

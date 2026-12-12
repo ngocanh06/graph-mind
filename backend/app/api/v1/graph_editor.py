@@ -41,21 +41,25 @@ def _require_editor(scope: ScopeContext) -> None:
 def _assert_entity_in_scope(entity_id: str, scope: ScopeContext) -> None:
     if scope.is_unrestricted:
         return
-    check = neo4j_client.run_cypher(
-        """
-        MATCH (n)
-        WHERE elementId(n) = $id
-           OR n.id = $id
-           OR toString(n.ProductID) = $id
-           OR toString(n.CustomerID) = $id
-           OR toString(n.SalesOrderID) = $id
-           OR n.name = $id
-           OR n.Name = $id
-        RETURN elementId(n) AS _id, labels(n) AS _labels, properties(n) AS props
-        LIMIT 1
-        """,
-        {"id": entity_id},
-    )
+    try:
+        check = neo4j_client.run_cypher(
+            """
+            MATCH (n)
+            WHERE elementId(n) = $id
+               OR n.id = $id
+               OR toString(n.ProductID) = $id
+               OR toString(n.CustomerID) = $id
+               OR toString(n.SalesOrderID) = $id
+               OR n.name = $id
+               OR n.Name = $id
+            RETURN elementId(n) AS _id, labels(n) AS _labels, properties(n) AS props
+            LIMIT 1
+            """,
+            {"id": entity_id},
+        )
+    except Exception as exc:
+        logger.error("Failed to verify entity scope for %s: %s", entity_id, exc)
+        raise HTTPException(status_code=502, detail="Failed to query graph entity in Neo4j; no changes were saved.")
     if not check:
         raise HTTPException(status_code=404, detail=f"Graph entity '{entity_id}' was not found; no changes were saved.")
     row = check[0]

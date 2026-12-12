@@ -334,7 +334,7 @@ class OllamaClient:
                     "used_chunks": used_chunks,
                     "used_entities": used_entities or graph_entities[:4],
                 }
-            if top_ent.get("_id") in ["total-documents-summary", "portfolio-breakdown", "compliance-stats"] and top_ent.get("snippet"):
+            if top_ent.get("_id") in ["total-documents-summary", "portfolio-breakdown", "compliance-stats", "cuad-contracts-summary"] and top_ent.get("snippet"):
                 return {
                     "success": True,
                     "answer": top_ent["snippet"],

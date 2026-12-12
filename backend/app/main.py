@@ -3277,8 +3277,8 @@ def get_assigned_contracts(
                          round(coalesce(o.totalDue, o.TotalDue, 0.0), 2) AS totalDue,
                          toString(coalesce(o.orderDate, o.OrderDate, '')) AS orderDate,
                          count(r) AS itemCount,
-                         round(sum(CASE WHEN coalesce(p.standardCost, 0.0) > 0 AND coalesce(r.OrderQty, 0) > 0 AND (p.standardCost * r.OrderQty) > coalesce(r.lineTotal, 0.0)
-                                        THEN (p.standardCost * r.OrderQty - r.lineTotal) ELSE 0.0 END), 2) AS orderLoss
+                         round(sum(CASE WHEN coalesce(p.standardCost, 0.0) > 0 AND coalesce(r.orderQty, r.OrderQty, 0) > 0 AND (p.standardCost * coalesce(r.orderQty, r.OrderQty, 0)) > coalesce(r.lineTotal, 0.0)
+                                        THEN (p.standardCost * coalesce(r.orderQty, r.OrderQty, 0) - r.lineTotal) ELSE 0.0 END), 2) AS orderLoss
                     ORDER BY totalDue DESC
                     LIMIT $limit
                     RETURN o.id AS orderId, c.id AS custId,

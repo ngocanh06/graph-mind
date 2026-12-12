@@ -78,6 +78,11 @@ services:
     ports:
       - "5000:5000"
     environment:
+      - APP_ENV=${APP_ENV:-development}
+      - SECRET_KEY=${SECRET_KEY:?SECRET_KEY must be set in .env}
+      - ALGORITHM=${ALGORITHM:-HS256}
+      - ACCESS_TOKEN_EXPIRE_MINUTES=${ACCESS_TOKEN_EXPIRE_MINUTES:-60}
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
       - WATCH_ROOT=/data
       - CENTRAL_STORAGE_DIR=/data
       - NEO4J_URI=bolt://neo4j:7687
@@ -92,7 +97,7 @@ services:
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-change_me_in_env}
       - POSTGRES_DB=${POSTGRES_DB:-graph-mind}
       - AEGIS_AGENT_API_KEY=${AEGIS_AGENT_API_KEY:-change_me_in_env}
-      - INFERENCE_ENGINE_URL=${INFERENCE_ENGINE_URL:-http://host.docker.internal:11434}
+      - INFERENCE_ENGINE_URL=${DOCKER_INFERENCE_ENGINE_URL:-http://host.docker.internal:11434}
       - MODEL_NAME=${MODEL_NAME:-qwen2.5-7b-graphmind}
       - PYTHONUNBUFFERED=1
     volumes:

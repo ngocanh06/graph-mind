@@ -2,10 +2,23 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from types import SimpleNamespace
 
-from app.api.v1.auth import get_current_user
+from app.core.rbac import ScopeContext, get_request_user, get_user_scope
 from app.api.v1 import graph_editor
 from app.tests.fakes.fake_neo4j import FakeNeo4jClient
 from app.tests.fakes.test_app_factory import create_test_app
+
+
+def _set_scope(app, username: str, role: str, unrestricted: bool = True):
+    user = SimpleNamespace(username=username, role=role)
+    app.dependency_overrides[get_user_scope] = lambda: ScopeContext(
+        user=user,
+        role=role,
+        is_unrestricted=unrestricted,
+        department_name="Ban Giám Đốc" if unrestricted else "Kinh doanh",
+        canonical_dept="all" if unrestricted else "sales",
+        allowed_depts={"*"} if unrestricted else {"sales"},
+        allowed_resources={"SALES", "LEGAL", "RND", "ACCOUNTING_PROCUREMENT", "IT"} if unrestricted else {"SALES"},
+    )
 
 
 @pytest.mark.integration
@@ -27,9 +40,7 @@ async def test_m2_graph_editor_persists_allowed_properties(monkeypatch):
     )
     monkeypatch.setattr(graph_editor, "neo4j_client", neo4j)
     app = create_test_app()
-    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
-        username="manager", role="knowledge_manager"
-    )
+    _set_scope(app, "manager", "knowledge_manager", unrestricted=True)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
         response = await client.put(
@@ -59,9 +70,7 @@ async def test_m2_graph_editor_rejects_standard_user(monkeypatch):
     neo4j = FakeNeo4jClient()
     monkeypatch.setattr(graph_editor, "neo4j_client", neo4j)
     app = create_test_app()
-    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
-        username="sales", role="standard"
-    )
+    _set_scope(app, "sales", "standard", unrestricted=False)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
         response = await client.put(
@@ -79,6 +88,8 @@ async def test_m2_graph_editor_rejects_anonymous_requests(monkeypatch):
     neo4j = FakeNeo4jClient()
     monkeypatch.setattr(graph_editor, "neo4j_client", neo4j)
     app = create_test_app()
+    app.dependency_overrides.pop(get_request_user, None)
+    app.dependency_overrides.pop(get_user_scope, None)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
         response = await client.put(
@@ -96,9 +107,7 @@ async def test_m2_graph_editor_does_not_report_missing_entity_as_saved(monkeypat
     neo4j = FakeNeo4jClient()
     monkeypatch.setattr(graph_editor, "neo4j_client", neo4j)
     app = create_test_app()
-    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
-        username="manager", role="knowledge_manager"
-    )
+    _set_scope(app, "manager", "knowledge_manager", unrestricted=True)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
         response = await client.put(
@@ -121,9 +130,7 @@ async def test_m2_graph_editor_surfaces_neo4j_errors(monkeypatch):
     monkeypatch.setattr(neo4j, "run_cypher", fail_query)
     monkeypatch.setattr(graph_editor, "neo4j_client", neo4j)
     app = create_test_app()
-    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
-        username="manager", role="knowledge_manager"
-    )
+    _set_scope(app, "manager", "knowledge_manager", unrestricted=True)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
         response = await client.put(
@@ -141,9 +148,7 @@ async def test_m2_graph_editor_rejects_unknown_fields(monkeypatch):
     neo4j = FakeNeo4jClient()
     monkeypatch.setattr(graph_editor, "neo4j_client", neo4j)
     app = create_test_app()
-    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
-        username="manager", role="knowledge_manager"
-    )
+    _set_scope(app, "manager", "knowledge_manager", unrestricted=True)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
         response = await client.put(
@@ -161,9 +166,7 @@ async def test_m2_graph_editor_rejects_empty_entity_name(monkeypatch):
     neo4j = FakeNeo4jClient()
     monkeypatch.setattr(graph_editor, "neo4j_client", neo4j)
     app = create_test_app()
-    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
-        username="manager", role="knowledge_manager"
-    )
+    _set_scope(app, "manager", "knowledge_manager", unrestricted=True)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
         response = await client.put(
@@ -181,9 +184,7 @@ async def test_m2_graph_editor_verification_requires_a_real_node(monkeypatch):
     neo4j = FakeNeo4jClient()
     monkeypatch.setattr(graph_editor, "neo4j_client", neo4j)
     app = create_test_app()
-    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
-        username="manager", role="knowledge_manager"
-    )
+    _set_scope(app, "manager", "knowledge_manager", unrestricted=True)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
         response = await client.post(

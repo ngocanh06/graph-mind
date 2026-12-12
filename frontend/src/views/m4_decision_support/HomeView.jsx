@@ -217,16 +217,18 @@ export default function HomeView({ onNavigate, role = "executive", currentUser, 
 
     fetchRiskAlerts().then((res) => {
       if (res && res.success) {
-        setRiskCount(res.totalAlerts || 13);
+        setRiskCount(res.totalAlerts ?? 0);
       }
     }).catch(() => { });
 
-    fetchContractDistribution(currentUser).then((res) => {
-      if (res && res.success) {
-        setContractDist(res.data);
-      }
-    }).catch(() => { });
-  }, [currentUser]);
+    if (isExec) {
+      fetchContractDistribution(currentUser).then((res) => {
+        if (res && res.success) {
+          setContractDist(res.data);
+        }
+      }).catch(() => { });
+    }
+  }, [currentUser, isExec]);
 
   const handleGenerateBriefing = async () => {
     setLoadingBriefing(true);

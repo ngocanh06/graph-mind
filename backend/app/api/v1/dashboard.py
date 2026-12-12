@@ -159,10 +159,14 @@ def get_top_customers(
                 {"id": 30117, "name": "Robert Vessa", "storeName": "Totes & Baskets Company", "contactPerson": "Robert Vessa", "tier": "Đại lý Doanh nghiệp (Enterprise Partner)", "orderCount": 12, "totalSpent": 919801.82, "latestOrder": "2014-03-31"},
                 {"id": 29614, "name": "Ryan Calafato", "storeName": "Retail Mall", "contactPerson": "Ryan Calafato", "tier": "Đại lý Doanh nghiệp (Enterprise Partner)", "orderCount": 12, "totalSpent": 901346.86, "latestOrder": "2014-03-01"},
             ]
+        active_cnt_res = neo4j_client.run_cypher(
+            "MATCH (c:Customer)-[:PLACED_ORDER]->(:SalesOrder) RETURN count(DISTINCT c) AS cnt"
+        ) or []
+        total_active_customers = int((active_cnt_res[0] if active_cnt_res else {}).get("cnt") or len(records))
         return {
             "success": True,
             "count": len(records),
-            "totalActiveCustomers": 19119,
+            "totalActiveCustomers": total_active_customers,
             "data": records
         }
     except Exception as e:
@@ -178,6 +182,7 @@ def get_revenue_trend(scope: ScopeContext = Depends(get_user_scope)):
     """
     Returns yearly & aggregated revenue trends from real SalesOrder dates.
     """
+    scope.assert_executive_access("Biểu đồ xu hướng doanh thu toàn doanh nghiệp (Revenue Trend)")
     try:
         neo4j_client.connect()
         cypher = """
@@ -202,13 +207,15 @@ def get_revenue_trend(scope: ScopeContext = Depends(get_user_scope)):
         prev = records[-2] if len(records) >= 2 else {"revenue": 1}
         growth = round(((latest["revenue"] - prev["revenue"]) / prev["revenue"]) * 100, 1) if prev.get("revenue") else 0.0
 
+        total_revenue = round(sum(float(r.get("revenue") or 0.0) for r in records), 2)
+        total_orders = sum(int(r.get("orders") or 0) for r in records)
         return {
             "success": True,
             "data": records,
             "latestYear": latest,
             "growthRate": growth,
-            "totalRevenue": 123216786.12,
-            "totalOrders": 31465,
+            "totalRevenue": total_revenue,
+            "totalOrders": total_orders,
         }
     except Exception as e:
         logger.error(f"Error fetching revenue trends: {e}")
@@ -224,6 +231,7 @@ def get_contract_distribution(scope: ScopeContext = Depends(get_user_scope)):
     Returns real contract distribution by type and clause breakdown from CUAD data in Neo4j.
     Consolidated repository inventory has exactly 610 documents.
     """
+    scope.assert_executive_access("Cơ cấu phân bổ hợp đồng toàn doanh nghiệp (Contract Distribution)")
     try:
         neo4j_client.connect()
         # By contract/document department or category (canonicalized to 5 enterprise departments)
@@ -245,11 +253,11 @@ def get_contract_distribution(scope: ScopeContext = Depends(get_user_scope)):
 
         t_dict = {t["type"]: t["count"] for t in raw_types if t.get("type")}
         consolidated_distribution = [
-            {"type": "Pháp chế (Legal)", "count": t_dict.get("Pháp chế", 0) or 528},
-            {"type": "Kinh doanh (Sales)", "count": t_dict.get("Kinh doanh", 0) or 34},
-            {"type": "Nghiên cứu & Phát triển (R&D)", "count": t_dict.get("Nghiên cứu & Phát triển", 0) or 29},
-            {"type": "Kế toán & Thu mua", "count": t_dict.get("Kế toán & Thu mua", 0) or 13},
-            {"type": "Công nghệ thông tin (IT)", "count": t_dict.get("Công nghệ thông tin", 0) or 6},
+            {"type": "Pháp chế (Legal)", "count": int(t_dict.get("Pháp chế", 0))},
+            {"type": "Kinh doanh (Sales)", "count": int(t_dict.get("Kinh doanh", 0))},
+            {"type": "Nghiên cứu & Phát triển (R&D)", "count": int(t_dict.get("Nghiên cứu & Phát triển", 0))},
+            {"type": "Kế toán & Thu mua", "count": int(t_dict.get("Kế toán & Thu mua", 0))},
+            {"type": "Công nghệ thông tin (IT)", "count": int(t_dict.get("Công nghệ thông tin", 0))},
         ]
         types = consolidated_distribution
 
@@ -360,11 +368,12 @@ def get_contract_distribution(scope: ScopeContext = Depends(get_user_scope)):
         med_pct = round(med_cnt * 100.0 / total_cuad, 1) if total_cuad else 9.2
         high_pct = round(high_cnt * 100.0 / total_cuad, 1) if total_cuad else 7.7
 
+        risk_grade = "A-" if safe_pct >= 80 else ("B+" if safe_pct >= 70 else "B")
         risk_funnel = {
             "totalContracts": total_cuad,
             "safePct": safe_pct,
-            "grade": "A-" if safe_pct >= 80 else ("B+" if safe_pct >= 70 else "B"),
-            "totalExposure": "$12.5M USD",
+            "grade": risk_grade,
+            "totalExposure": f"{total_cuad} hợp đồng",
             "tiers": [
                 {
                     "id": "high",
@@ -372,7 +381,7 @@ def get_contract_distribution(scope: ScopeContext = Depends(get_user_scope)):
                     "labelEn": "High Risk",
                     "count": high_cnt,
                     "pct": high_pct,
-                    "amount": "$2.45M USD",
+                    "amount": f"{high_cnt} HĐ ({high_pct}%)",
                     "color": "#dc2626",
                     "bg": "rgba(220, 38, 38, 0.05)",
                     "border": "rgba(220, 38, 38, 0.2)",
@@ -386,13 +395,13 @@ def get_contract_distribution(scope: ScopeContext = Depends(get_user_scope)):
                     "labelEn": "Medium Risk",
                     "count": med_cnt,
                     "pct": med_pct,
-                    "amount": "$5.12M USD",
+                    "amount": f"{med_cnt} HĐ ({med_pct}%)",
                     "color": "#d97706",
                     "bg": "rgba(217, 119, 6, 0.05)",
                     "border": "rgba(217, 119, 6, 0.2)",
                     "icon": "fa-solid fa-circle-exclamation",
-                    "descVi": "Phụ lục giá chưa đồng bộ, sắp đến hạn tái ký trong 30-60 ngày",
-                    "descEn": "Outdated pricing addenda, renewals expiring within 30-60 days"
+                    "descVi": "Thiếu một trong hai điều khoản bảo vệ cốt lõi (Chấm dứt / Bồi thường)",
+                    "descEn": "Missing one of the two core protective clauses (Termination / Liability)"
                 },
                 {
                     "id": "low",
@@ -400,13 +409,13 @@ def get_contract_distribution(scope: ScopeContext = Depends(get_user_scope)):
                     "labelEn": "Compliant & Safe",
                     "count": safe_cnt,
                     "pct": safe_pct,
-                    "amount": "$4.93M USD",
+                    "amount": f"{safe_cnt} HĐ ({safe_pct}%)",
                     "color": "#059669",
                     "bg": "rgba(5, 150, 105, 0.05)",
                     "border": "rgba(5, 150, 105, 0.2)",
                     "icon": "fa-solid fa-circle-check",
-                    "descVi": "Đầy đủ 41 nhóm điều khoản CUAD cốt lõi, thẩm định hoàn tất",
-                    "descEn": "All mandatory CUAD clauses verified and endorsed by legal team"
+                    "descVi": "Đầy đủ điều khoản Chấm dứt & Trách nhiệm bồi thường theo chuẩn CUAD",
+                    "descEn": "Core CUAD termination and liability clauses verified"
                 }
             ]
         }
@@ -431,18 +440,23 @@ def get_contract_distribution(scope: ScopeContext = Depends(get_user_scope)):
         hotspot_res = neo4j_client.run_cypher(hotspot_cypher) or []
         cat_map = {r["category"]: r["contracts"] for r in hotspot_res}
 
-        collab_cnt = cat_map.get("Hợp tác & Chuyển giao Công nghệ", 72)
-        sla_cnt = cat_map.get("Dịch vụ Thuê ngoài & Vận hành SLA", 81)
-        supply_cnt = cat_map.get("Cung ứng & Mua bán Linh kiện", 39)
-        dist_cnt = cat_map.get("Bảo mật & Đại lý Phân phối", 92)
+        collab_cnt = int(cat_map.get("Hợp tác & Chuyển giao Công nghệ", 0))
+        sla_cnt = int(cat_map.get("Dịch vụ Thuê ngoài & Vận hành SLA", 0))
+        supply_cnt = int(cat_map.get("Cung ứng & Mua bán Linh kiện", 0))
+        dist_cnt = int(cat_map.get("Bảo mật & Đại lý Phân phối", 0))
+        hotspot_total = max(collab_cnt + sla_cnt + supply_cnt + dist_cnt, 1)
+        collab_pct = round(collab_cnt * 100.0 / hotspot_total, 1)
+        sla_pct = round(sla_cnt * 100.0 / hotspot_total, 1)
+        supply_pct = round(supply_cnt * 100.0 / hotspot_total, 1)
+        dist_pct = round(dist_cnt * 100.0 / hotspot_total, 1)
 
         exposure_hotspots = [
             {
                 "categoryVi": "Hợp tác & Chuyển giao Công nghệ",
                 "categoryEn": "Collaboration & Tech Transfer",
                 "contracts": collab_cnt,
-                "exposure": "$4.82M USD",
-                "pct": 38.6,
+                "exposure": f"{collab_cnt} HĐ ({collab_pct}%)",
+                "pct": collab_pct,
                 "color": "#dc2626",
                 "statusVi": "Rủi ro Cao",
                 "statusEn": "High Risk",
@@ -454,8 +468,8 @@ def get_contract_distribution(scope: ScopeContext = Depends(get_user_scope)):
                 "categoryVi": "Dịch vụ Thuê ngoài & Vận hành SLA",
                 "categoryEn": "Master Services & SLA Operations",
                 "contracts": sla_cnt,
-                "exposure": "$3.65M USD",
-                "pct": 29.2,
+                "exposure": f"{sla_cnt} HĐ ({sla_pct}%)",
+                "pct": sla_pct,
                 "color": "#d97706",
                 "statusVi": "Rủi ro Vừa",
                 "statusEn": "Medium Risk",
@@ -467,8 +481,8 @@ def get_contract_distribution(scope: ScopeContext = Depends(get_user_scope)):
                 "categoryVi": "Cung ứng & Mua bán Linh kiện",
                 "categoryEn": "Supply & Procurement Agreements",
                 "contracts": supply_cnt,
-                "exposure": "$2.41M USD",
-                "pct": 19.3,
+                "exposure": f"{supply_cnt} HĐ ({supply_pct}%)",
+                "pct": supply_pct,
                 "color": "#2563EB",
                 "statusVi": "Kiểm soát tốt",
                 "statusEn": "Controlled",
@@ -480,8 +494,8 @@ def get_contract_distribution(scope: ScopeContext = Depends(get_user_scope)):
                 "categoryVi": "Bảo mật & Đại lý Phân phối",
                 "categoryEn": "Non-Disclosure & Distribution",
                 "contracts": dist_cnt,
-                "exposure": "$1.62M USD",
-                "pct": 12.9,
+                "exposure": f"{dist_cnt} HĐ ({dist_pct}%)",
+                "pct": dist_pct,
                 "color": "#059669",
                 "statusVi": "Tuân thủ chuẩn",
                 "statusEn": "Compliant",
@@ -490,6 +504,14 @@ def get_contract_distribution(scope: ScopeContext = Depends(get_user_scope)):
                 "noteEn": "Verified NDA & intellectual property clauses"
             }
         ]
+        exposure_hotspots.sort(key=lambda x: x["contracts"], reverse=True)
+
+        if safe_pct >= 80:
+            portfolio_risk = {"level": "THẤP (A-)", "levelEn": "LOW (A-)", "color": "var(--green)"}
+        elif safe_pct >= 70:
+            portfolio_risk = {"level": "TRUNG BÌNH THẤP (B+)", "levelEn": "MODERATE-LOW (B+)", "color": "var(--amber)"}
+        else:
+            portfolio_risk = {"level": "CẦN LƯU Ý (B)", "levelEn": "WATCH (B)", "color": "var(--red, #dc2626)"}
 
         return {
             "success": True,
@@ -497,11 +519,7 @@ def get_contract_distribution(scope: ScopeContext = Depends(get_user_scope)):
                 "byContractType": types,
                 "byClauseType": clauses,
                 "complianceBars": compliance_bars,
-                "portfolioRisk": {
-                    "level": "THẤP (A-)",
-                    "levelEn": "LOW (A-)",
-                    "color": "var(--green)"
-                },
+                "portfolioRisk": portfolio_risk,
                 "riskFunnel": risk_funnel,
                 "exposureHotspots": exposure_hotspots
             }
@@ -574,15 +592,21 @@ def get_risk_alerts(
         is_unrestricted = (scope.is_unrestricted if is_scope_obj else False) or (
             effective_role in ["executive", "it_admin", "admin", "ceo", "cfo"]
         )
-        is_manager = effective_role in ["knowledge_manager", "manager", "lead", "tp"]
+        is_manager = effective_role in ["knowledge_manager", "department_manager", "manager", "lead", "tp"]
+        allowed_res = set(getattr(scope, "allowed_resources", None) or ()) if is_scope_obj else set()
 
         allow_legal = is_unrestricted or (
-            is_manager and any(k in effective_dept.lower() for k in ["pháp chế", "legal"])
+            ("LEGAL" in allowed_res)
+            if allowed_res
+            else (is_manager and any(k in effective_dept.lower() for k in ["pháp chế", "legal"]))
         )
-        allow_financial = (
-            is_unrestricted
-            or is_manager
-            or any(k in effective_dept.lower() for k in ["kinh doanh", "sales", "operations", "tài chính", "accounting"])
+        allow_financial = is_unrestricted or (
+            bool(allowed_res & {"SALES", "ACCOUNTING_PROCUREMENT"})
+            if allowed_res
+            else (
+                is_manager
+                or any(k in effective_dept.lower() for k in ["kinh doanh", "sales", "operations", "vận hành", "tài chính", "accounting"])
+            )
         )
 
         # Load persisted resolutions from Neo4j
@@ -688,15 +712,16 @@ def get_risk_alerts(
 
         # 2. REAL Financial Risks (SalesOrder & Margin / Discount / VIP YoY Drop)
         if allow_financial:
-            # 2a. Negative Margin Orders: p.standardCost * r.OrderQty > r.lineTotal (deduplicated by orderId)
+            # 2a. Negative Margin Orders: p.standardCost * qty > r.lineTotal (deduplicated by orderId)
             try:
                 cnt_rows = neo4j_client.run_cypher(
                     """
                     MATCH (s:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product)
+                    WITH s, p, r, coalesce(r.orderQty, r.OrderQty, 0) AS qty
                     WHERE coalesce(p.standardCost, 0.0) > 0
-                      AND coalesce(r.OrderQty, 0) > 0
+                      AND qty > 0
                       AND coalesce(r.lineTotal, 0.0) > 0
-                      AND (p.standardCost * r.OrderQty) > r.lineTotal
+                      AND (p.standardCost * qty) > r.lineTotal
                     RETURN count(DISTINCT s) AS cnt
                     """
                 )
@@ -705,17 +730,18 @@ def get_risk_alerts(
                 loss_rows = neo4j_client.run_cypher(
                     """
                     MATCH (c:Customer)-[:PLACED_ORDER]->(s:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product)
+                    WITH s, c, p, r, coalesce(r.orderQty, r.OrderQty, 0) AS qty
                     WHERE coalesce(p.standardCost, 0.0) > 0
-                      AND coalesce(r.OrderQty, 0) > 0
+                      AND qty > 0
                       AND coalesce(r.lineTotal, 0.0) > 0
-                      AND (p.standardCost * r.OrderQty) > r.lineTotal
-                    WITH s, c, p, r,
-                         round((p.standardCost * r.OrderQty - r.lineTotal), 2) AS lineLoss,
-                         round(r.lineTotal / r.OrderQty, 2) AS netUnitPrice
+                      AND (p.standardCost * qty) > r.lineTotal
+                    WITH s, c, p, r, qty,
+                         round((p.standardCost * qty - r.lineTotal), 2) AS lineLoss,
+                         round(r.lineTotal / qty, 2) AS netUnitPrice
                     ORDER BY lineLoss DESC
                     WITH s, c,
                          round(sum(lineLoss), 2) AS totalOrderLoss,
-                         collect({prod: p.name, qty: r.OrderQty, netPrice: netUnitPrice, cost: round(p.standardCost, 2), loss: lineLoss})[0] AS worstLine
+                         collect({prod: p.name, qty: qty, netPrice: netUnitPrice, cost: round(p.standardCost, 2), loss: lineLoss})[0] AS worstLine
                     RETURN s.id AS orderId,
                            c.id AS customerId,
                            coalesce(c.name, 'Khách hàng #' + toString(c.id)) AS customerName,
@@ -769,16 +795,17 @@ def get_risk_alerts(
                 disc_rows = neo4j_client.run_cypher(
                     """
                     MATCH (c:Customer)-[:PLACED_ORDER]->(s:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product)
+                    WITH s, c, p, r, coalesce(r.orderQty, r.OrderQty, 0) AS qty
                     WHERE coalesce(p.listPrice, 0.0) > 0
-                      AND coalesce(r.OrderQty, 0) > 0
+                      AND qty > 0
                       AND coalesce(r.lineTotal, 0.0) > 0
-                      AND (r.lineTotal / r.OrderQty) < (p.listPrice * 0.65)
-                    WITH s, c, p, r,
-                         round((1.0 - (r.lineTotal / r.OrderQty) / p.listPrice) * 100, 1) AS discPct,
-                         round(r.lineTotal / r.OrderQty, 2) AS netPrice
+                      AND (r.lineTotal / qty) < (p.listPrice * 0.65)
+                    WITH s, c, p, r, qty,
+                         round((1.0 - (r.lineTotal / qty) / p.listPrice) * 100, 1) AS discPct,
+                         round(r.lineTotal / qty, 2) AS netPrice
                     ORDER BY discPct DESC, r.lineTotal DESC
                     WITH s, c,
-                         collect({prod: p.name, qty: r.OrderQty, listPrice: round(p.listPrice, 2), netPrice: netPrice, lineTotal: round(r.lineTotal, 2), discPct: discPct})[0] AS topDisc
+                         collect({prod: p.name, qty: qty, listPrice: round(p.listPrice, 2), netPrice: netPrice, lineTotal: round(r.lineTotal, 2), discPct: discPct})[0] AS topDisc
                     RETURN s.id AS orderId,
                            c.id AS customerId,
                            coalesce(c.name, 'Khách hàng #' + toString(c.id)) AS customerName,
@@ -1079,12 +1106,20 @@ def _assert_can_manage_alert(alert_id: str, scope: Optional[ScopeContext]) -> tu
     effective_role = (scope.role or "standard").strip().lower()
     effective_dept = (scope.department_name or "").strip()
     is_unrestricted = bool(scope.is_unrestricted) or effective_role in ("executive", "it_admin", "admin", "ceo", "cfo")
-    is_manager = effective_role in ("knowledge_manager", "manager", "lead", "tp")
-    allow_legal = is_unrestricted or (is_manager and any(k in effective_dept.lower() for k in ("pháp chế", "legal")))
-    allow_financial = (
-        is_unrestricted
-        or is_manager
-        or any(k in effective_dept.lower() for k in ("kinh doanh", "sales", "operations", "tài chính", "accounting"))
+    is_manager = effective_role in ("knowledge_manager", "department_manager", "manager", "lead", "tp")
+    allowed_res = set(getattr(scope, "allowed_resources", None) or ())
+    allow_legal = is_unrestricted or (
+        ("LEGAL" in allowed_res)
+        if allowed_res
+        else (is_manager and any(k in effective_dept.lower() for k in ("pháp chế", "legal")))
+    )
+    allow_financial = is_unrestricted or (
+        bool(allowed_res & {"SALES", "ACCOUNTING_PROCUREMENT"})
+        if allowed_res
+        else (
+            is_manager
+            or any(k in effective_dept.lower() for k in ("kinh doanh", "sales", "operations", "vận hành", "tài chính", "accounting"))
+        )
     )
     if alert_id.startswith(("legal-", "contract-")) and not allow_legal:
         raise HTTPException(status_code=403, detail="Không có quyền xử lý cảnh báo pháp lý/hợp đồng (RBAC).")
@@ -1205,7 +1240,7 @@ def generate_executive_briefing(
         neo4j_client.connect()
         # Fetch snapshot of core indicators
         kpis = get_executive_kpis(scope)["data"]
-        top_cust = get_top_customers(limit=3)["data"]
+        top_cust = get_top_customers(limit=3, scope=scope)["data"]
         alerts = get_risk_alerts(role="executive", dept="Ban Giám Đốc", scope=scope)["data"]
 
         top_cust_text = ", ".join([f"{c['name']} (${c['totalSpent']:,.0f})" for c in top_cust])
@@ -1245,7 +1280,7 @@ Vui lòng trả lời bằng tiếng Việt, văn phong súc tích, mang tầm n
 - Quy mô tệp khách hàng đạt **{kpis['totalCustomers']:,}** tài khoản, trong đó nhóm khách hàng trọng điểm dẫn đầu bởi {top_cust_text}.
 
 **2. Tình trạng rủi ro & tuân thủ pháp lý:**
-- Tỷ lệ tuân thủ điều khoản hợp đồng hiện đạt mức **{kpis['complianceRate']}%** trên 30 hợp đồng đối tác.
+- Tỷ lệ tuân thủ điều khoản hợp đồng hiện đạt mức **{kpis['complianceRate']}%** trên {kpis['totalContracts']} hợp đồng đối tác.
 - Hệ thống phát hiện **{alert_summary}**. Các hợp đồng thiếu điều khoản giới hạn trách nhiệm (Limitation of Liability) có nguy cơ gây thất thoát lớn khi phát sinh khiếu nại.
 
 **3. Khuyến nghị hành động tức thì:**
@@ -1287,16 +1322,21 @@ async def get_department_activity_report(
         req_norm = normalize_dept(department)
         if not is_unrestricted:
             if not scope.is_department_allowed(req_norm):
-                if scope.role == "standard_user":
+                role_l = (scope.role or "").strip().lower()
+                if role_l in ("standard", "standard_user"):
                     raise HTTPException(
                         status_code=403,
                         detail=f"Quyền truy cập bị từ chối: Chuyên viên chỉ được xem báo cáo thuộc phòng ban {user_dept} (BR-02)."
                     )
-                if scope.role == "department_manager":
+                if role_l in ("knowledge_manager", "department_manager", "manager"):
                     raise HTTPException(
                         status_code=403,
                         detail=f"Quyền truy cập bị từ chối: Trưởng phòng chỉ được xem báo cáo tổng hợp của phòng ban phụ trách ({user_dept}) (BR-04, Proposal Sect. 6.1a)."
                     )
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"Quyền truy cập bị từ chối: Tài khoản không có quyền xem báo cáo phòng ban {req_norm} (RBAC)."
+                )
         target_dept = req_norm
     else:
         target_dept = user_dept if user_dept not in ("all", "all_departments") else "sales"
@@ -1396,7 +1436,7 @@ async def get_department_activity_report(
     except Exception as dbe:
         logger.debug(f"[DepartmentReport] SOP DB query note: {dbe}")
 
-    sop_count = max(len(db_sops), 5 if target_dept == "sales" else 4)
+    sop_count = len(db_sops)
 
     # Shift submissions: real reports from Postgres (SUBMITTED/APPROVED/REJECTED; drafts stay private to author)
     submissions = []
@@ -1461,44 +1501,22 @@ async def get_department_activity_report(
         }
     ]
 
-    # Department SOPs list
+    # Department SOPs list (real records from Postgres)
     DEPARTMENT_SOPS = [
         {
-            "id": "sop-01",
-            "code": "SOP-SALES-01",
-            "title": "Quy trình xử lý cảnh báo sụt giảm đơn hàng & ngăn ngừa khách hàng rời bỏ",
-            "status": "PUBLISHED",
-            "version": "v2.4",
-            "author": profile["managerName"],
-            "updatedAt": "2026-10-18"
-        },
-        {
-            "id": "sop-02",
-            "code": "SOP-SALES-02",
-            "title": "Quy chuẩn thẩm định mức chiết khấu & ký kết phụ lục gia hạn hợp đồng",
-            "status": "PUBLISHED",
-            "version": "v1.8",
-            "author": profile["managerName"],
-            "updatedAt": "2026-10-12"
-        },
-        {
-            "id": "sop-03",
-            "code": "SOP-SALES-03",
-            "title": "Quy trình đối soát công nợ & giải pháp bảo lãnh ngân hàng linh hoạt",
-            "status": "PUBLISHED",
-            "version": "v2.0",
-            "author": profile["managerName"],
-            "updatedAt": "2026-10-05"
-        },
-        {
-            "id": "sop-04",
-            "code": "SOP-SALES-04",
-            "title": "Hướng dẫn sử dụng AI Copilot trong đàm phán hợp đồng thương mại",
-            "status": "DRAFT",
-            "version": "v0.9",
-            "author": profile["managerName"],
-            "updatedAt": "2026-10-21"
+            "id": str(getattr(s, "id", idx)),
+            "code": getattr(s, "code", None) or f"SOP-{target_dept.upper()}-{idx:02d}",
+            "title": getattr(s, "title", None) or "Quy trình chuẩn nội bộ",
+            "status": getattr(s, "status", None) or "PUBLISHED",
+            "version": getattr(s, "version", None) or "v1.0",
+            "author": getattr(s, "author", None) or getattr(s, "created_by", None) or profile["managerName"],
+            "updatedAt": (
+                getattr(s, "updated_at", None).strftime("%Y-%m-%d")
+                if getattr(s, "updated_at", None) and hasattr(getattr(s, "updated_at", None), "strftime")
+                else str(getattr(s, "updated_at", "") or "")[:10]
+            ),
         }
+        for idx, s in enumerate(db_sops, start=1)
     ]
 
     # Department Escalations to C-Level
@@ -1559,16 +1577,21 @@ async def synthesize_department_report(
     # Scope validation
     if not scope.is_unrestricted:
         if not scope.is_department_allowed(dept):
-            if scope.role == "department_manager":
+            role_l = (scope.role or "").strip().lower()
+            if role_l in ("knowledge_manager", "department_manager", "manager"):
                 raise HTTPException(
                     status_code=403,
                     detail=f"Trưởng phòng chỉ được tổng hợp báo cáo của phòng ban mình phụ trách ({user_dept})."
                 )
-            if scope.role == "standard_user":
+            if role_l in ("standard", "standard_user"):
                 raise HTTPException(
                     status_code=403,
                     detail=f"Chuyên viên không thể tổng hợp báo cáo ngoài phòng ban ({user_dept})."
                 )
+            raise HTTPException(
+                status_code=403,
+                detail=f"Tài khoản không có quyền tổng hợp báo cáo cho phòng ban {dept} (RBAC)."
+            )
 
     dept_title = "Phòng Kinh Doanh & Khách Hàng Doanh Nghiệp" if dept == "sales" else f"Phòng ban {dept.upper()}"
     prompt = f"""Bạn là Trợ lý AI Quản Trị Cấp Trung (Department Manager AI Copilot) của nền tảng GraphMind.

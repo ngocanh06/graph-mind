@@ -144,9 +144,11 @@ def test_s2_kb_04_visual_preview_and_excel_grounding_modules_exist():
 @pytest.mark.asyncio
 async def test_s2_sync_01_file_watcher_status_endpoint():
     """S2_SYNC_01: File Watcher status API responds with 200 and operational telemetry."""
+    from app.core.config import settings
     app = create_test_app()
+    headers = {"Authorization": f"Bearer {settings.AEGIS_AGENT_API_KEY}"}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        resp = await client.get("/api/v1/sync/file-watcher/status")
+        resp = await client.get("/api/v1/sync/file-watcher/status", headers=headers)
     assert resp.status_code == 200
     assert isinstance(resp.json(), dict)
 

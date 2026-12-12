@@ -2389,7 +2389,7 @@ async def ask_copilot(
                     "location": f"Bản ghi #{e_id} ({e_type})",
                     "startLine": 1,
                     "endLine": 1,
-                    "text": c_text,
+                    "text": str(c_text)[:1500] if c_text else "",
                     "chunkId": f"#AW-{e_type.upper()}-{e_id}",
                     "sourceType": "Qdrant Vector DB (AdventureWorks)",
                     "score": score_val,
@@ -2425,7 +2425,7 @@ async def ask_copilot(
                     "location": loc_label,
                     "startLine": start_line,
                     "endLine": end_line,
-                    "text": c_text,
+                    "text": str(c_text)[:1500] if c_text else "",
                     "chunkId": f"#VEC-{chunk_num}" if chunk_num is not None else str(doc_id_val)[:8],
                     "sourceType": "Qdrant Vector DB (CUAD)",
                     "score": score_val,
@@ -2542,7 +2542,7 @@ async def ask_copilot(
                 "retrieval_score": 98.0,
                 "match": "GRAPH VERIFIED",
                 "location": f"Node #{node_clean_id} ({labels_str})",
-                "text": ent.get("snippet") or f"Thực thể {ent_name} thuộc nhãn {labels_str}",
+                "text": str(ent.get("snippet") or f"Thực thể {ent_name} thuộc nhãn {labels_str}")[:1500],
                 "chunkId": f"#{node_clean_id}",
                 "sourceType": "Neo4j Graph DB",
                 "neo4jNode": f"{labels_str}:{ent_name}",
@@ -2551,6 +2551,9 @@ async def ask_copilot(
 
         # Enforce BR-02 & FR32: Filter/redact citations outside caller's Department Scope
         citations_detail = scope.filter_citations(citations_detail)
+        for _cit in citations_detail:
+            if isinstance(_cit.get("text"), str) and len(_cit["text"]) > 1500:
+                _cit["text"] = _cit["text"][:1500] + "..."
         if not is_grounded:
             evidence_chips = []
             citations_detail = []

@@ -22,8 +22,11 @@ def test_live_01_health_and_multimodel_db_status():
     """Live Backend, Neo4j, Qdrant, and LLMOps endpoints respond with 200."""
     with httpx.Client(timeout=15.0) as c:
         assert c.get(f"{BASE}/api/health").status_code == 200
-        neo = c.get(f"{BASE}/api/neo4j/status")
-        qdr = c.get(f"{BASE}/api/qdrant/status")
+        d = _login(c, "admin", "123456")
+        assert d and d.get("access_token"), "Could not login to live backend"
+        h = {"Authorization": f"Bearer {d['access_token']}"}
+        neo = c.get(f"{BASE}/api/neo4j/status", headers=h)
+        qdr = c.get(f"{BASE}/api/qdrant/status", headers=h)
         assert neo.status_code == 200 and qdr.status_code == 200
 
 
@@ -70,5 +73,8 @@ def test_live_04_rbac_matrix_and_sop_and_search():
 def test_live_05_llmops_and_ollama_status():
     """Live LLMOps telemetry endpoint responds with 200."""
     with httpx.Client(timeout=15.0) as c:
-        r = c.get(f"{BASE}/api/llmops")
+        d = _login(c, "admin", "123456")
+        assert d and d.get("access_token"), "Could not login to live backend"
+        h = {"Authorization": f"Bearer {d['access_token']}"}
+        r = c.get(f"{BASE}/api/llmops", headers=h)
         assert r.status_code == 200

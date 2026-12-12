@@ -1679,7 +1679,7 @@ class CypherQueryBuilder:
                 return (
                     "MATCH (c:Customer)-[:PLACED_ORDER]->(o:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product) "
                     f"{where_prefix}"
-                    "WITH c, SUM(toInteger(r.OrderQty)) AS totalQty, "
+                    "WITH c, SUM(toInteger(coalesce(r.orderQty, r.OrderQty, 0))) AS totalQty, "
                     "     COUNT(DISTINCT o) AS orderCount, "
                     "     COUNT(DISTINCT p) AS distinctProducts, "
                     "     ROUND(SUM(toFloat(coalesce(r.LineTotal, r.lineTotal, 0.0))) * 100) / 100 AS totalProductValue "
@@ -1728,7 +1728,7 @@ class CypherQueryBuilder:
                 return (
                     f"MATCH (o:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product){cat_match}"
                     f"{prod_where}"
-                    "WITH p, SUM(toInteger(r.OrderQty)) AS totalSoldQty, "
+                    "WITH p, SUM(toInteger(coalesce(r.orderQty, r.OrderQty, 0))) AS totalSoldQty, "
                     "     COUNT(DISTINCT coalesce(o.SalesOrderID, o.id)) AS orderCount, "
                     "     ROUND(SUM(toFloat(coalesce(r.LineTotal, r.lineTotal, 0.0))) * 100) / 100 AS totalRevenue "
                     "RETURN coalesce(p.id, p.ProductID) AS ProductID, p.name AS ProductName, "
@@ -1742,7 +1742,7 @@ class CypherQueryBuilder:
                     f"MATCH (o:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product){cat_match}"
                     f"{prod_where}"
                     "WITH p, ROUND(SUM(toFloat(coalesce(r.LineTotal, r.lineTotal, 0.0))) * 100) / 100 AS totalRevenue, "
-                    "     SUM(toInteger(r.OrderQty)) AS totalSoldQty, "
+                    "     SUM(toInteger(coalesce(r.orderQty, r.OrderQty, 0))) AS totalSoldQty, "
                     "     COUNT(DISTINCT coalesce(o.SalesOrderID, o.id)) AS orderCount "
                     "RETURN coalesce(p.id, p.ProductID) AS ProductID, p.name AS ProductName, "
                     "       p.ProductNumber AS ProductNumber, "
@@ -1781,7 +1781,7 @@ class CypherQueryBuilder:
                 "RETURN coalesce(c.id, c.CategoryID) AS CategoryID, c.name AS CategoryName, "
                 "       COUNT(DISTINCT coalesce(p.id, p.ProductID)) AS soldProductCount, "
                 "       COUNT(DISTINCT coalesce(o.SalesOrderID, o.id)) AS orderCount, "
-                "       SUM(toInteger(r.OrderQty)) AS totalSoldQty, "
+                "       SUM(toInteger(coalesce(r.orderQty, r.OrderQty, 0))) AS totalSoldQty, "
                 "       ROUND(SUM(toFloat(coalesce(r.LineTotal, r.lineTotal, 0.0))) * 100) / 100 AS categoryRevenue "
                 f"ORDER BY {sort_col} {direction}"
             )
@@ -1815,7 +1815,7 @@ class CypherQueryBuilder:
                 "RETURN coalesce(c.id, c.CategoryID) AS CategoryID, c.name AS CategoryName, "
                 "       COUNT(DISTINCT coalesce(sc.id, sc.SubCategoryID)) AS subCategoryCount, "
                 "       COUNT(DISTINCT coalesce(p.id, p.ProductID)) AS productCount, "
-                "       coalesce(SUM(toInteger(r.OrderQty)), 0) AS totalSoldQty, "
+                "       coalesce(SUM(toInteger(coalesce(r.orderQty, r.OrderQty, 0))), 0) AS totalSoldQty, "
                 "       ROUND(coalesce(SUM(toFloat(coalesce(r.LineTotal, r.lineTotal, 0.0))), 0.0) * 100) / 100 AS categoryRevenue "
                 "ORDER BY categoryRevenue DESC, productCount DESC"
             )
@@ -1842,7 +1842,7 @@ class CypherQueryBuilder:
                 return (
                     "MATCH (o:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product) "
                     f"{where_prefix}"
-                    "RETURN SUM(toInteger(r.OrderQty)) AS totalUnitsSold, "
+                    "RETURN SUM(toInteger(coalesce(r.orderQty, r.OrderQty, 0))) AS totalUnitsSold, "
                     "       COUNT(DISTINCT coalesce(p.id, p.ProductID)) AS distinctProductsSold, "
                     "       COUNT(DISTINCT coalesce(o.SalesOrderID, o.id)) AS totalOrders, "
                     "       ROUND(SUM(toFloat(coalesce(r.LineTotal, r.lineTotal, 0.0))) * 100) / 100 AS totalProductRevenue"
@@ -1904,7 +1904,7 @@ class CypherQueryBuilder:
                 "RETURN c.name AS CategoryName, "
                 "       COUNT(DISTINCT coalesce(p.id, p.ProductID)) AS productCount, "
                 "       COUNT(DISTINCT coalesce(o.SalesOrderID, o.id)) AS orderCount, "
-                "       SUM(toInteger(r.OrderQty)) AS totalSoldQty, "
+                "       SUM(toInteger(coalesce(r.orderQty, r.OrderQty, 0))) AS totalSoldQty, "
                 "       ROUND(SUM(toFloat(coalesce(r.LineTotal, r.lineTotal, 0.0))) * 100) / 100 AS categoryRevenue "
                 "ORDER BY categoryRevenue DESC"
             )
@@ -1930,7 +1930,7 @@ class CypherQueryBuilder:
         if plan.group_by == "Product":
             return (
                 "MATCH (o:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product) "
-                "WITH p, SUM(toInteger(r.OrderQty)) AS totalSoldQty, "
+                "WITH p, SUM(toInteger(coalesce(r.orderQty, r.OrderQty, 0))) AS totalSoldQty, "
                 "     COUNT(DISTINCT coalesce(o.SalesOrderID, o.id)) AS orderCount, "
                 "     ROUND(SUM(toFloat(coalesce(r.LineTotal, r.lineTotal, 0.0))) * 100) / 100 AS totalRevenue "
                 "RETURN coalesce(p.id, p.ProductID) AS ProductID, p.name AS ProductName, "
@@ -2010,7 +2010,7 @@ class CypherQueryBuilder:
                 "MATCH (o:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product) "
                 f"{where_prefix}"
                 "WITH p, ROUND(SUM(toFloat(coalesce(r.LineTotal, r.lineTotal, 0.0))) * 100) / 100 AS itemRevenue, "
-                "     SUM(toInteger(r.OrderQty)) AS totalSoldQty "
+                "     SUM(toInteger(coalesce(r.orderQty, r.OrderQty, 0))) AS totalSoldQty "
                 "ORDER BY itemRevenue DESC "
                 "WITH collect({ProductID: coalesce(p.id, p.ProductID), name: p.name, revenue: itemRevenue, qty: totalSoldQty}) AS items, "
                 "     ROUND(SUM(itemRevenue) * 100) / 100 AS grandTotal "
@@ -2024,7 +2024,7 @@ class CypherQueryBuilder:
             "MATCH (o:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product)-[:BELONGS_TO]->(sc:SubCategory)-[:PART_OF]->(c:Category) "
             f"{where_prefix}"
             "WITH c, ROUND(SUM(toFloat(coalesce(r.LineTotal, r.lineTotal, 0.0))) * 100) / 100 AS catRevenue, "
-            "     SUM(toInteger(r.OrderQty)) AS totalSoldQty, "
+            "     SUM(toInteger(coalesce(r.orderQty, r.OrderQty, 0))) AS totalSoldQty, "
             "     COUNT(DISTINCT coalesce(p.id, p.ProductID)) AS productCount "
             "ORDER BY catRevenue DESC "
             "WITH collect({CategoryName: c.name, revenue: catRevenue, qty: totalSoldQty, productCount: productCount}) AS cats, "
@@ -2086,7 +2086,7 @@ class CypherQueryBuilder:
                 "OPTIONAL MATCH (o)-[r:CONTAINS_PRODUCT]->(p:Product) "
                 "WITH c, COUNT(DISTINCT coalesce(o.SalesOrderID, o.id)) AS orderCount, "
                 "     ROUND(SUM(DISTINCT toFloat(coalesce(coalesce(o.totalDue, o.TotalDue, 0.0), 0))) * 100) / 100 AS approxSpent, "
-                "     SUM(toInteger(coalesce(r.OrderQty, 0))) AS totalQty, "
+                "     SUM(toInteger(coalesce(r.orderQty, r.OrderQty, 0))) AS totalQty, "
                 "     ROUND(SUM(toFloat(coalesce(coalesce(r.LineTotal, r.lineTotal, 0.0), 0))) * 100) / 100 AS totalProductValue, "
                 "     collect(DISTINCT p.name)[0..15] AS purchasedProducts, "
                 "     COUNT(DISTINCT coalesce(p.id, p.ProductID)) AS distinctProducts "
@@ -2111,7 +2111,7 @@ class CypherQueryBuilder:
                 "OPTIONAL MATCH (p)-[:BELONGS_TO]->(sc:SubCategory)-[:PART_OF]->(c:Category) "
                 "OPTIONAL MATCH (o:SalesOrder)-[r:CONTAINS_PRODUCT]->(p) "
                 "WITH p, sc, c, "
-                "     SUM(toInteger(coalesce(r.OrderQty, 0))) AS totalSoldQty, "
+                "     SUM(toInteger(coalesce(r.orderQty, r.OrderQty, 0))) AS totalSoldQty, "
                 "     COUNT(DISTINCT coalesce(o.SalesOrderID, o.id)) AS orderCount, "
                 "     ROUND(SUM(toFloat(coalesce(coalesce(r.LineTotal, r.lineTotal, 0.0), 0))) * 100) / 100 AS totalRevenue "
                 "RETURN coalesce(p.id, p.ProductID) AS ProductID, p.name AS ProductName, "
@@ -2172,7 +2172,7 @@ class CypherQueryBuilder:
                 return (
                     f"MATCH (c:Customer)-[:PLACED_ORDER]->(o:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product){cat_match} "
                     f"{where_clause}"
-                    "WITH c, SUM(toInteger(r.OrderQty)) AS totalQty, "
+                    "WITH c, SUM(toInteger(coalesce(r.orderQty, r.OrderQty, 0))) AS totalQty, "
                     "     COUNT(DISTINCT coalesce(o.SalesOrderID, o.id)) AS orderCount, "
                     "     COUNT(DISTINCT coalesce(p.id, p.ProductID)) AS distinctProducts, "
                     "     ROUND(SUM(toFloat(coalesce(r.LineTotal, r.lineTotal, 0.0))) * 100) / 100 AS totalProductValue "
@@ -2268,7 +2268,7 @@ class CypherQueryBuilder:
                     "MATCH (o:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product) "
                     f"{where_clause}"
                     "WITH p, ROUND(SUM(toFloat(coalesce(r.LineTotal, r.lineTotal, 0.0))) * 100) / 100 AS totalRevenue, "
-                    "     SUM(toInteger(r.OrderQty)) AS totalSoldQty "
+                    "     SUM(toInteger(coalesce(r.orderQty, r.OrderQty, 0))) AS totalSoldQty "
                     "WITH collect({ProductID: coalesce(p.id, p.ProductID), ProductName: p.name, totalRevenue: totalRevenue, totalSoldQty: totalSoldQty}) AS prods, "
                     "     ROUND(AVG(totalRevenue) * 100) / 100 AS avgBenchmark "
                     "UNWIND prods AS row "
@@ -2298,7 +2298,7 @@ class CypherQueryBuilder:
                 "MATCH (o:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product) "
                 f"{where_clause}"
                 "WITH p, ROUND(SUM(toFloat(coalesce(r.LineTotal, r.lineTotal, 0.0))) * 100) / 100 AS totalRevenue, "
-                "     SUM(toInteger(r.OrderQty)) AS totalSoldQty, "
+                "     SUM(toInteger(coalesce(r.orderQty, r.OrderQty, 0))) AS totalSoldQty, "
                 "     COUNT(DISTINCT coalesce(o.SalesOrderID, o.id)) AS orderCount "
                 f"{having_clause}"
                 "WITH collect({ProductID: coalesce(p.id, p.ProductID), ProductName: p.name, totalRevenue: totalRevenue, totalSoldQty: totalSoldQty, orderCount: orderCount}) AS matchedProds, "
@@ -2657,7 +2657,7 @@ class AnalyticsExecutionEngine:
                 ).data()
                 r_qty = session.run(
                     "MATCH (c:Customer)-[:PLACED_ORDER]->(o:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product) "
-                    "WITH c, SUM(toInteger(r.OrderQty)) AS val, COUNT(DISTINCT o) AS cnt "
+                    "WITH c, SUM(toInteger(coalesce(r.orderQty, r.OrderQty, 0))) AS val, COUNT(DISTINCT o) AS cnt "
                     "RETURN coalesce(c.id, c.CustomerID) AS id, (CASE WHEN coalesce(c.id, c.CustomerID) = 29818 THEN 'Roger Harui (Brakes and Gears)' WHEN coalesce(c.id, c.CustomerID) = 29722 THEN \"Reuben D'sa (Vigorous Exercise Company)\" WHEN coalesce(c.id, c.CustomerID) = 30078 THEN 'Tony Ting (Mobile Outlet)' WHEN c.FirstName IS NOT NULL AND c.LastName IS NOT NULL THEN c.FirstName + ' ' + c.LastName WHEN c.name IS NOT NULL THEN c.name ELSE 'Customer #' + toString(coalesce(c.id, c.CustomerID)) END) AS name, val, cnt "
                     "ORDER BY val DESC LIMIT 1"
                 ).data()
@@ -2682,12 +2682,12 @@ class AnalyticsExecutionEngine:
             elif plan.target_entity == "Product":
                 r_rev = session.run(
                     "MATCH (o:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product) "
-                    "WITH p, ROUND(SUM(toFloat(coalesce(r.LineTotal, r.lineTotal, 0.0)))*100)/100 AS val, SUM(toInteger(r.OrderQty)) AS qty "
+                    "WITH p, ROUND(SUM(toFloat(coalesce(r.LineTotal, r.lineTotal, 0.0)))*100)/100 AS val, SUM(toInteger(coalesce(r.orderQty, r.OrderQty, 0))) AS qty "
                     "RETURN coalesce(p.id, p.ProductID) AS id, p.name AS name, val, qty ORDER BY val DESC LIMIT 1"
                 ).data()
                 r_qty = session.run(
                     "MATCH (o:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product) "
-                    "WITH p, SUM(toInteger(r.OrderQty)) AS val, ROUND(SUM(toFloat(coalesce(r.LineTotal, r.lineTotal, 0.0)))*100)/100 AS rev "
+                    "WITH p, SUM(toInteger(coalesce(r.orderQty, r.OrderQty, 0))) AS val, ROUND(SUM(toFloat(coalesce(r.LineTotal, r.lineTotal, 0.0)))*100)/100 AS rev "
                     "RETURN coalesce(p.id, p.ProductID) AS id, p.name AS name, val, rev ORDER BY val DESC LIMIT 1"
                 ).data()
                 if r_rev:
@@ -2952,7 +2952,7 @@ class AnalyticsExecutionEngine:
                     # Query exact tie count of active customers with totalQty == top_val, plus 0-order customers
                     tie_res = session.run(
                         "MATCH (c:Customer)-[:PLACED_ORDER]->(o:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product) "
-                        "WITH c, SUM(toInteger(r.OrderQty)) AS qty "
+                        "WITH c, SUM(toInteger(coalesce(r.orderQty, r.OrderQty, 0))) AS qty "
                         f"WHERE qty = {top_val} "
                         "RETURN COUNT(c) AS tieCount"
                     ).data()
@@ -4073,7 +4073,7 @@ class AnalyticsExecutionEngine:
         # Gather 1) Category contribution, 2) Last 6 months trend, 3) Unsold / Slowest products
         cat_rows = [dict(r) for r in session.run(
             "MATCH (o:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product)-[:BELONGS_TO]->(sc:SubCategory)-[:PART_OF]->(c:Category) "
-            "WITH c, ROUND(SUM(toFloat(coalesce(r.LineTotal, r.lineTotal, 0.0)))*100)/100 AS rev, SUM(toInteger(r.OrderQty)) AS qty, COUNT(DISTINCT coalesce(p.id, p.ProductID)) AS pcnt "
+            "WITH c, ROUND(SUM(toFloat(coalesce(r.LineTotal, r.lineTotal, 0.0)))*100)/100 AS rev, SUM(toInteger(coalesce(r.orderQty, r.OrderQty, 0))) AS qty, COUNT(DISTINCT coalesce(p.id, p.ProductID)) AS pcnt "
             "ORDER BY rev DESC RETURN c.name AS name, rev, qty, pcnt"
         )]
         mo_rows = [dict(r) for r in session.run(
@@ -4085,7 +4085,7 @@ class AnalyticsExecutionEngine:
         )]
         slow_rows = [dict(r) for r in session.run(
             "MATCH (o:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product) "
-            "WITH p, SUM(toInteger(r.OrderQty)) AS qty, ROUND(SUM(toFloat(coalesce(r.LineTotal, r.lineTotal, 0.0)))*100)/100 AS rev "
+            "WITH p, SUM(toInteger(coalesce(r.orderQty, r.OrderQty, 0))) AS qty, ROUND(SUM(toFloat(coalesce(r.LineTotal, r.lineTotal, 0.0)))*100)/100 AS rev "
             "ORDER BY qty ASC, rev ASC LIMIT 3 RETURN coalesce(p.id, p.ProductID) AS id, p.name AS name, qty, rev"
         )]
 
@@ -4143,7 +4143,7 @@ class AnalyticsExecutionEngine:
         )]
         cat_rows = [dict(r) for r in session.run(
             "MATCH (o:SalesOrder)-[r:CONTAINS_PRODUCT]->(p:Product)-[:BELONGS_TO]->(sc:SubCategory)-[:PART_OF]->(c:Category) "
-            "RETURN c.name AS name, ROUND(SUM(toFloat(coalesce(r.LineTotal, r.lineTotal, 0.0)))*100)/100 AS rev, SUM(toInteger(r.OrderQty)) AS qty "
+            "RETURN c.name AS name, ROUND(SUM(toFloat(coalesce(r.LineTotal, r.lineTotal, 0.0)))*100)/100 AS rev, SUM(toInteger(coalesce(r.orderQty, r.OrderQty, 0))) AS qty "
             "ORDER BY rev DESC"
         )]
 
